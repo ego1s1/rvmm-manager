@@ -178,7 +178,14 @@ object InstalledScanner {
         val digest = MessageDigest.getInstance("SHA-256")
         return signatures.mapNotNull { cert ->
             runCatching {
-                digest.digest(cert).joinToString("") { b -> "%02x".format(b) }
+                val hash = digest.digest(cert)
+                val chars = CharArray(hash.size * 2)
+                for (i in hash.indices) {
+                    val v = hash[i].toInt() and 0xFF
+                    chars[i * 2] = HEX_CHARS[v ushr 4]
+                    chars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+                }
+                String(chars)
             }.getOrNull()
         }.toSet()
     }
@@ -194,4 +201,5 @@ object InstalledScanner {
     }
 
     private const val PLAY_STORE = "com.android.vending"
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
 }

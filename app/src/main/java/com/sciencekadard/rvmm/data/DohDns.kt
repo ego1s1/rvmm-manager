@@ -1,7 +1,6 @@
 package com.sciencekadard.rvmm.data
 
 import okhttp3.Dns
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.InetAddress
@@ -22,7 +21,7 @@ object DohDns : Dns {
     private val cache = ConcurrentHashMap<String, Entry>()
 
     // Separate client with system DNS only, so the fallback never calls itself.
-    private val client = OkHttpClient.Builder()
+    private val client = HttpClients.base.newBuilder()
         .dns(Dns.SYSTEM)
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)

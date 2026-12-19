@@ -1,15 +1,8 @@
 package com.sciencekadard.rvmm.ui
 
 import android.graphics.Bitmap
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,18 +26,18 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.sciencekadard.rvmm.ui.theme.LocalExpressiveMotionEnabled
+import com.sciencekadard.rvmm.ui.theme.RVMMMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -55,7 +48,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
@@ -72,7 +64,7 @@ import com.sciencekadard.rvmm.data.ReleaseParser
 import com.sciencekadard.rvmm.data.shortArch
 import com.sciencekadard.rvmm.data.suggestVariant
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AppDetailScreen(
     app: AppInfo,
@@ -84,8 +76,10 @@ fun AppDetailScreen(
     onCancelDownload: (String) -> Unit,
     onOpenApp: (AppInfo) -> Unit,
     onUninstall: (AppInfo) -> Unit,
+    backState: PredictiveBackState? = null,
 ) {
-    BackHandler(onBack = onBack)
+    val internalBack = rememberPredictiveBackState(enabled = backState == null, onBack = onBack)
+    val activeBack = backState ?: internalBack
     val uriHandler = LocalUriHandler.current
     val device = state.device
     val members = remember(app.appId, siblings) {
@@ -100,35 +94,45 @@ fun AppDetailScreen(
         ReleaseParser.appHistory(state.releases, selected.appId)
     }
 
-    val enter = rememberEnterProgress()
-    val enterOffset = with(LocalDensity.current) { 20.dp.toPx() }
-    Column(Modifier.fillMaxSize().graphicsLayer {
-        alpha = enter
-        translationY = (1f - enter) * enterOffset
-    }) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text = selected.name,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            ExpressiveCollapsingTopBar(
+                title = selected.name,
+                scrollBehavior = scrollBehavior,
+                navigationIcon = {
+                    ExpressiveIconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    ExpressiveIconButton(onClick = { runCatching { uriHandler.openUri(selected.releaseHtmlUrl) } }) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open release on GitHub")
+                    }
+                },
             )
-            IconButton(onClick = { runCatching { uriHandler.openUri(selected.releaseHtmlUrl) } }) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open release on GitHub")
-            }
-        }
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection)
+            .predictiveBackSurface(
+                pull = activeBack.progress,
+                direction = activeBack.direction,
+                touchY = activeBack.touchY,
+                exitProgress = activeBack.exitProgress,
+                borderColor = MaterialTheme.colorScheme.outlineVariant,
+            ),
+    ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = innerPadding.calculateTopPadding() + 4.dp,
+                bottom = 32.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (members.size > 1) {
                 item {
@@ -139,15 +143,11 @@ fun AppDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(8.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            members.forEach { member ->
-                                ChoiceChip(
-                                    text = buildLabel(member),
-                                    selected = member.appId == selected.appId,
-                                    onClick = { streamId = member.appId },
-                                )
-                            }
-                        }
+                        ExpressiveFilterPills(
+                            options = members.map { ChoiceOption(buildLabel(it)) },
+                            selectedIndex = members.indexOfFirst { it.appId == selected.appId }.coerceAtLeast(0),
+                            onSelect = { idx -> streamId = members[idx].appId },
+                        )
                     }
                 }
             }
@@ -225,7 +225,7 @@ private fun IdentityCard(
     onOpenApp: (AppInfo) -> Unit,
     onUninstall: (AppInfo) -> Unit,
 ) {
-    QuietCard(padding = 20.dp) {
+    QuietCard(padding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppIcon(appId = app.appId, size = 52.dp, icon = icon)
             Spacer(Modifier.width(14.dp))
@@ -264,14 +264,13 @@ private fun IdentityCard(
         if (current != null && app.packageName != null) {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
+                ExpressiveOutlinedButton(
                     onClick = { onOpenApp(app) },
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 ) {
                     Text("Open app")
                 }
-                TextButton(onClick = { onUninstall(app) }) {
+                ExpressiveTextButton(onClick = { onUninstall(app) }) {
                     Text("Uninstall", color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -376,7 +375,7 @@ private fun VariantRow(
             }
             Spacer(Modifier.width(12.dp))
             if ((!blocked && compatible) || download is DownloadState.Running) when (download) {
-                is DownloadState.Running -> TextButton(onClick = onCancel) {
+                is DownloadState.Running -> ExpressiveTextButton(onClick = onCancel) {
                     Text("Cancel", style = MaterialTheme.typography.labelMedium)
                 }
                 is DownloadState.Failed -> ActionButton("Retry", primary = primary, onClick = onInstall)
@@ -394,11 +393,10 @@ private fun VariantRow(
         }
         if (download is DownloadState.Running) {
             Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(
+            ExpressiveProgressBar(
                 progress = { download.percent },
-                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+                animated = true,
             )
         }
     }
@@ -406,14 +404,13 @@ private fun VariantRow(
 
 @Composable
 private fun ActionButton(label: String, primary: Boolean, onClick: () -> Unit) {
-    val padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-    val shape = RoundedCornerShape(12.dp)
+    val padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
     if (primary) {
-        Button(onClick = onClick, shape = shape, contentPadding = padding) {
+        ExpressivePrimaryButton(onClick = onClick, contentPadding = padding) {
             Text(label)
         }
     } else {
-        OutlinedButton(onClick = onClick, shape = shape, contentPadding = padding) {
+        ExpressiveOutlinedButton(onClick = onClick, contentPadding = padding) {
             Text(label)
         }
     }
@@ -430,10 +427,11 @@ private fun VersionCard(
     onCancel: (String) -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
+    val expressiveMotion = LocalExpressiveMotionEnabled.current
     var expanded by rememberSaveable(entry.releaseTag) { mutableStateOf(isLatest) }
     val chevron by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        animationSpec = if (expressiveMotion) RVMMMotion.defaultSpatialSpec() else RVMMMotion.calmFadeSpec(),
         label = "versionChevron",
     )
     QuietCard {
@@ -471,8 +469,8 @@ private fun VersionCard(
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
-            exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
+            enter = RVMMMotion.accordionEnter(expressiveMotion),
+            exit = RVMMMotion.accordionExit(expressiveMotion),
         ) {
             Column {
             Spacer(Modifier.height(8.dp))
@@ -500,7 +498,7 @@ private fun VersionCard(
                         Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (download is DownloadState.Running) {
-                        TextButton(onClick = { onCancel(variant.asset.key) }) {
+                        ExpressiveTextButton(onClick = { onCancel(variant.asset.key) }) {
                             Text("Cancel", style = MaterialTheme.typography.labelMedium)
                         }
                     } else if (state.optionFor(variant.asset)?.eligible == false) {
@@ -516,11 +514,10 @@ private fun VersionCard(
                     }
                 }
                 if (download is DownloadState.Running) {
-                    LinearProgressIndicator(
+                    ExpressiveProgressBar(
                         progress = { download.percent },
-                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                        animated = false,
                     )
                 }
             }
@@ -548,7 +545,7 @@ private fun VersionCard(
                             )
                         }
                         if (patch.changelogUrl != null) {
-                            TextButton(
+                            ExpressiveTextButton(
                                 onClick = { runCatching { uriHandler.openUri(patch.changelogUrl) } },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             ) {
@@ -620,7 +617,7 @@ private fun NotesCard(app: AppInfo, onOpen: () -> Unit) {
                         )
                     }
                     if (patch.changelogUrl != null) {
-                        TextButton(
+                        ExpressiveTextButton(
                             onClick = { runCatching { uriHandler.openUri(patch.changelogUrl) } },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {
@@ -655,10 +652,9 @@ private fun NotesCard(app: AppInfo, onOpen: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(
+        ExpressiveOutlinedButton(
             onClick = onOpen,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
         ) {
             Text("Open release on GitHub")
         }

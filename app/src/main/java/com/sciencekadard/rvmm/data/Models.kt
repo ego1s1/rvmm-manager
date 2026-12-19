@@ -114,8 +114,26 @@ data class AppMeta(
     val apkPackage: String? = null,
 )
 
+enum class AppColorScheme(val displayName: String) {
+    DEFAULT("Default"),
+    OCEAN("Ocean"),
+    FOREST("Forest"),
+    SUNSET("Sunset"),
+    CATPPUCCIN("Catppuccin"),
+    NORD("Nord"),
+    GRUVBOX("Gruvbox"),
+    DRACULA("Dracula"),
+    TOKYO_NIGHT("Tokyo Night"),
+    EVERFOREST("Everforest"),
+    MONOCHROME("Monochrome"),
+}
+
 data class AppSettings(
     val themeMode: String = "system",
+    val dynamicColor: Boolean = true,
+    val colorScheme: AppColorScheme = AppColorScheme.DEFAULT,
+    val amoled: Boolean = false,
+    val hapticsEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
     val notifyNewRelease: Boolean = true,
     val notifyDownloads: Boolean = true,

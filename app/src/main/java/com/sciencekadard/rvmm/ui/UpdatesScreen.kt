@@ -23,8 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.sciencekadard.rvmm.ui.theme.LocalExpressiveMotionEnabled
+import com.sciencekadard.rvmm.ui.theme.RVMMMotion
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.sciencekadard.rvmm.data.*
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdatesScreen(
     state: UiState,
@@ -49,22 +53,39 @@ fun UpdatesScreen(
     val on = state.enabledRepos.size
     val sourceLabel = if (sources > 1) "$on of $sources sources selected" else "All saved repositories"
     val busy = state.refreshing || state.installing != null || state.downloads.values.any { it is DownloadState.Running }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            PageHeader(
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            ExpressiveCollapsingTopBar(
                 title = "Updates",
-                subtitle = if (state.refreshing) "Checking sources" else sourceLabel,
+                scrollBehavior = scrollBehavior,
                 actions = {
-                    TextButton(onClick = onOpenRepos) {
+                    ExpressiveTextButton(onClick = onOpenRepos) {
                         Text(if (sources > 1) "$on of $sources" else "$sources ${if (sources == 1) "source" else "sources"}")
                         Icon(Icons.Outlined.KeyboardArrowDown, null)
                     }
                 },
+            )
+        },
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+    ) { innerPadding ->
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = innerPadding.calculateTopPadding() + 4.dp,
+            bottom = 112.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Text(
+                if (state.refreshing) "Checking sources" else sourceLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (state.unavailableSources.isNotEmpty()) item {
@@ -77,7 +98,7 @@ fun UpdatesScreen(
         item { MicroGCard(state, onInstallMicroG, onRefreshMicroG, onOpenMicroG, onCancelDownload) }
         item {
             SectionTitle("Patched apps") {
-                if (count > 0) Button(onClick = onUpdateAll, enabled = !busy, shape = RoundedCornerShape(12.dp)) {
+                if (count > 0) ExpressivePrimaryButton(onClick = onUpdateAll, enabled = !busy) {
                     Text("Update all ($count)")
                 }
             }
@@ -92,6 +113,7 @@ fun UpdatesScreen(
             PackageCard(group, state, busy, { onUpdate(group) }, { onInspect(group) }, onOpenApp, onCancelDownload)
             }
         }
+    }
     }
 }
 
@@ -110,27 +132,38 @@ private fun PackageCard(
     val best = group.recommended
     val type = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
+    val expressiveMotion = LocalExpressiveMotionEnabled.current
     var expanded by rememberSaveable(current.packageName) { mutableStateOf(false) }
     val chevron by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        animationSpec = if (expressiveMotion) RVMMMotion.defaultSpatialSpec() else RVMMMotion.calmFadeSpec(),
         label = "sourceChevron",
     )
     val unchecked = group.options.filter { it.status == Compatibility.UNCHECKED }
     val active = group.options.firstNotNullOfOrNull { option ->
         (state.downloads[option.asset.key] as? DownloadState.Running)?.let { option to it }
     }
-    QuietCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(app.appId, 44.dp, icon = state.icons[app.appId])
-            Spacer(Modifier.width(12.dp))
+    QuietCard(padding = 14.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppIcon(app.appId, 40.dp, icon = state.icons[app.appId])
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(app.name, style = type.titleMedium)
                 if (best != null) VersionChange(current.version, best.version)
                 else Text("Installed v${current.version}", style = type.bodySmall, color = colors.onSurfaceVariant)
                 if (best?.experimental == true) {
-                    Text("Experimental update", style = type.labelMedium, color = colors.error)
+                    Text("Experimental update", style = type.labelSmall, color = colors.error)
                 }
+            }
+            if (group.options.isNotEmpty()) {
+                Text(
+                    "${group.options.size} ${if (group.options.size == 1) "source" else "sources"}",
+                    style = type.labelSmall,
+                    color = colors.onSurfaceVariant,
+                )
             }
             IconButton(onClick = { expanded = !expanded }) {
                 Icon(Icons.Outlined.ExpandMore,
@@ -138,19 +171,40 @@ private fun PackageCard(
                     modifier = Modifier.rotate(chevron))
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         when {
             active != null -> {
                 Text("Checking ${active.first.repo}", style = type.bodySmall)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 DownloadProgress(active.second) { onCancel(active.first.asset.key) }
             }
             best != null -> {
-                Text(best.repo, style = type.labelLarge)
-                Text(
-                    if (best.status == Compatibility.MATCH) "Matching signer" else "RVMM will check the signer before installing",
-                    style = type.bodySmall, color = if (best.status == Compatibility.MATCH) colors.secondary else colors.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(best.repo, style = type.labelLarge)
+                        Text(
+                            if (best.status == Compatibility.MATCH) "Matching signer" else "Will check signer before install",
+                            style = type.bodySmall,
+                            color = if (best.status == Compatibility.MATCH) colors.secondary else colors.onSurfaceVariant,
+                        )
+                    }
+                    ExpressiveSplitButton(
+                        label = when {
+                            best.experimental -> "Update (Exp.)"
+                            best.status == Compatibility.MATCH -> "Update"
+                            else -> "Check & update"
+                        },
+                        onPrimaryClick = onUpdate,
+                        expanded = expanded,
+                        onTrailingClick = { expanded = !expanded },
+                        trailingContentDescription = if (expanded) "Hide sources" else "Compare sources",
+                        enabled = !busy,
+                    )
+                }
                 if (best.experimental) {
                     Spacer(Modifier.height(4.dp))
                     Text("Experimental build. It may be unstable.", style = type.bodySmall, color = colors.error)
@@ -164,34 +218,22 @@ private fun PackageCard(
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = onUpdate, enabled = !busy, shape = RoundedCornerShape(12.dp)) {
-                    Text(
-                        when {
-                            best.experimental -> "Update to experimental"
-                            best.status == Compatibility.MATCH -> "Update APK"
-                            else -> "Check and update"
-                        },
-                    )
-                }
             }
-            group.options.isEmpty() -> Text("No compatible APK in your sources", style = type.bodySmall)
+            group.options.isEmpty() -> Text("No compatible APK in your sources", style = type.bodySmall, color = colors.onSurfaceVariant)
             group.newer.isNotEmpty() -> Text("No matching update. Keep your installed version.",
                 style = type.bodySmall, color = colors.onSurfaceVariant)
-            state.unavailableSources.isNotEmpty() -> Text("No newer APK in the available releases", style = type.bodySmall)
+            state.unavailableSources.isNotEmpty() -> Text("No newer APK in the available releases", style = type.bodySmall, color = colors.onSurfaceVariant)
             else -> Text("Up to date", style = type.labelLarge, color = colors.secondary)
-        }
-        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-            Text(if (expanded) "Hide sources" else "Compare sources (${group.options.size})")
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
-            exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
+            enter = RVMMMotion.accordionEnter(expressiveMotion),
+            exit = RVMMMotion.accordionExit(expressiveMotion),
         ) {
             Column {
+            Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = colors.outlineVariant)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Text("Installed package", style = type.titleSmall)
             SelectionContainer {
                 Column {
@@ -212,7 +254,11 @@ private fun PackageCard(
             group.options.forEach { option ->
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color = colors.outlineVariant)
-                Surface(onClick = { onOpenApp(option) }, color = colors.surface) {
+                Surface(
+                    onClick = { onOpenApp(option) },
+                    color = colors.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.medium,
+                ) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(option.repo, style = type.labelLarge)
@@ -247,7 +293,7 @@ private fun PackageCard(
                 Text("Checking downloads the APKs without installing them. Results are saved on this device.",
                     style = type.bodySmall, color = colors.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = onInspect, enabled = !busy, shape = RoundedCornerShape(12.dp)) {
+                ExpressiveOutlinedButton(onClick = onInspect, enabled = !busy) {
                     Text("Check signers (${formatBytes(unchecked.sumOf { it.asset.sizeBytes })})")
                 }
             }

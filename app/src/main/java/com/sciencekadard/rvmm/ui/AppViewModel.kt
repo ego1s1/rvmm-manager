@@ -467,8 +467,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val disabled = store.disabledRepos().toMutableSet()
         if (enabled) disabled.remove(repo) else disabled.add(repo)
         store.setDisabledRepos(disabled)
-        loadCachedSources()
-        _messages.tryEmit(if (enabled) "Turned on $repo" else "Turned off $repo")
+        val newEnabled = repos.filterNot { it in disabled }.ifEmpty { repos.take(1) }
+        _state.update {
+            it.copy(
+                enabledRepos = newEnabled,
+                disabledRepos = disabled,
+            )
+        }
+        viewModelScope.launch {
+            val releases = withContext(Dispatchers.IO) {
+                repos.associateWith(repository::cachedReleases)
+            }
+            val latestEnabled = store.enabledRepos()
+            val latestDisabled = store.disabledRepos()
+            val active = mergedReleases(releases, latestEnabled)
+            indexAssets(releases, latestEnabled)
+            sourceApps = releases.mapValues { UpdateCatalog.apps(it.value, device) }
+            val mainIds = mainAppIds(sourceApps)
+            val apps = ReleaseParser.priorityApps(ReleaseParser.mergeApps(sourceApps, latestEnabled), mainIds)
+            _state.update {
+                it.copy(
+                    repos = repos,
+                    mainAppIds = mainIds,
+                    enabledRepos = latestEnabled,
+                    disabledRepos = latestDisabled,
+                    releases = active,
+                    apps = apps,
+                    loading = active.isEmpty() && apps.isEmpty(),
+                    lastChecked = latestEnabled.maxOfOrNull { r -> store.lastChecked(r) } ?: 0L,
+                )
+            }
+            refreshInstalled()
+        }
     }
 
     fun removeRepo(repo: String) {
@@ -840,6 +870,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setThemeMode(mode: String) {
         val updated = store.update { it.copy(themeMode = mode) }
+        _state.update { it.copy(settings = updated) }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        val updated = store.update { it.copy(dynamicColor = enabled) }
+        _state.update { it.copy(settings = updated) }
+    }
+
+    fun setColorScheme(scheme: com.sciencekadard.rvmm.data.AppColorScheme) {
+        val updated = store.update { it.copy(dynamicColor = false, colorScheme = scheme) }
+        _state.update { it.copy(settings = updated) }
+    }
+
+    fun setAmoled(enabled: Boolean) {
+        val updated = store.update { it.copy(amoled = enabled) }
+        _state.update { it.copy(settings = updated) }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        val updated = store.update { it.copy(hapticsEnabled = enabled) }
         _state.update { it.copy(settings = updated) }
     }
 

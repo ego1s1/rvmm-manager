@@ -1,27 +1,43 @@
 package com.sciencekadard.rvmm.data
 
 import android.content.Context
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
 
 class SettingsStore(context: Context) {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences("rvmm_manager", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("rvmm_manager", Context.MODE_PRIVATE)
+    private val releaseCacheDir = File(appContext.filesDir, "release_cache")
 
-    fun get(): AppSettings = AppSettings(
-        themeMode = prefs.getString(KEY_THEME, "system") ?: "system",
-        notificationsEnabled = prefs.getBoolean(KEY_NOTIF, true),
-        notifyNewRelease = prefs.getBoolean(KEY_NOTIF_RELEASE, true),
-        notifyDownloads = prefs.getBoolean(KEY_NOTIF_DOWNLOADS, true),
-        autoCheckHours = prefs.getInt(KEY_AUTO_CHECK, 6),
-        onboardingDone = prefs.getBoolean(KEY_ONBOARDING_DONE, false),
-        autoUpdate = prefs.getBoolean(KEY_AUTO_UPDATE, false),
-        microgHideIcon = prefs.getBoolean(KEY_MICROG_HIDE_ICON, false),
-    )
+    fun get(): AppSettings {
+        val schemeName = prefs.getString(KEY_COLOR_SCHEME, AppColorScheme.DEFAULT.name)
+        val scheme = AppColorScheme.entries.firstOrNull { it.name == schemeName } ?: AppColorScheme.DEFAULT
+        return AppSettings(
+            themeMode = prefs.getString(KEY_THEME, "system") ?: "system",
+            dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, true),
+            colorScheme = scheme,
+            amoled = prefs.getBoolean(KEY_AMOLED, false),
+            hapticsEnabled = prefs.getBoolean(KEY_HAPTICS, true),
+            notificationsEnabled = prefs.getBoolean(KEY_NOTIF, true),
+            notifyNewRelease = prefs.getBoolean(KEY_NOTIF_RELEASE, true),
+            notifyDownloads = prefs.getBoolean(KEY_NOTIF_DOWNLOADS, true),
+            autoCheckHours = prefs.getInt(KEY_AUTO_CHECK, 6),
+            onboardingDone = prefs.getBoolean(KEY_ONBOARDING_DONE, false),
+            autoUpdate = prefs.getBoolean(KEY_AUTO_UPDATE, false),
+            microgHideIcon = prefs.getBoolean(KEY_MICROG_HIDE_ICON, false),
+        )
+    }
 
     fun update(transform: (AppSettings) -> AppSettings): AppSettings {
         val updated = transform(get())
         prefs.edit()
             .putString(KEY_THEME, updated.themeMode)
+            .putBoolean(KEY_DYNAMIC_COLOR, updated.dynamicColor)
+            .putString(KEY_COLOR_SCHEME, updated.colorScheme.name)
+            .putBoolean(KEY_AMOLED, updated.amoled)
+            .putBoolean(KEY_HAPTICS, updated.hapticsEnabled)
             .putBoolean(KEY_NOTIF, updated.notificationsEnabled)
             .putBoolean(KEY_NOTIF_RELEASE, updated.notifyNewRelease)
             .putBoolean(KEY_NOTIF_DOWNLOADS, updated.notifyDownloads)
@@ -104,10 +120,57 @@ class SettingsStore(context: Context) {
 
     private fun repoKey(prefix: String, repo: String): String = "${prefix}::$repo"
 
-    fun cachedReleasesJson(repo: String): String? = prefs.getString(repoKey(KEY_CACHE, repo), null)
+    private fun releaseCacheFile(repo: String): File {
+        val digest = MessageDigest.getInstance("SHA-256").digest(repo.toByteArray(Charsets.UTF_8))
+        val chars = CharArray(digest.size * 2)
+        for (i in digest.indices) {
+            val v = digest[i].toInt() and 0xFF
+            chars[i * 2] = HEX_CHARS[v ushr 4]
+            chars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+        }
+        return File(releaseCacheDir, "${String(chars)}.json")
+    }
 
-    fun setCachedReleasesJson(repo: String, value: String?) {
-        prefs.edit().putString(repoKey(KEY_CACHE, repo), value).apply()
+    private fun writeReleaseCacheFile(target: File, value: String): Boolean {
+        if (!releaseCacheDir.isDirectory && !releaseCacheDir.mkdirs()) return false
+        val tmp = File(releaseCacheDir, "${target.name}.${UUID.randomUUID()}.tmp")
+        return try {
+            tmp.writeText(value, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            true
+        } catch (_: Exception) {
+            tmp.delete()
+            false
+        }
+    }
+
+    fun cachedReleasesJson(repo: String): String? = synchronized(cacheLock) {
+        val file = releaseCacheFile(repo)
+        if (file.isFile) {
+            return@synchronized runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+        }
+        val legacyKey = repoKey(KEY_CACHE, repo)
+        val legacy = prefs.getString(legacyKey, null) ?: return@synchronized null
+        if (writeReleaseCacheFile(file, legacy)) {
+            prefs.edit().remove(legacyKey).apply()
+        }
+        legacy
+    }
+
+    fun setCachedReleasesJson(repo: String, value: String?) = synchronized(cacheLock) {
+        val file = releaseCacheFile(repo)
+        val legacyKey = repoKey(KEY_CACHE, repo)
+        if (value == null) {
+            file.delete()
+        } else {
+            writeReleaseCacheFile(file, value)
+        }
+        if (prefs.contains(legacyKey)) {
+            prefs.edit().remove(legacyKey).apply()
+        }
     }
 
     fun etag(repo: String): String? = prefs.getString(repoKey(KEY_ETAG, repo), null)
@@ -134,7 +197,8 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_MICROG, value).apply()
     }
 
-    fun clearReleaseCache(repo: String) {
+    fun clearReleaseCache(repo: String) = synchronized(cacheLock) {
+        releaseCacheFile(repo).delete()
         prefs.edit()
             .remove(repoKey(KEY_CACHE, repo))
             .remove(repoKey(KEY_ETAG, repo))
@@ -143,11 +207,17 @@ class SettingsStore(context: Context) {
     }
 
     companion object {
+        private val cacheLock = Any()
+        private val HEX_CHARS = "0123456789abcdef".toCharArray()
         const val DEFAULT_REPO = "j-hc/revanced-magisk-module"
         private const val OWN_REPO = "sciencekadard-bit/revanced-magisk-module"
         const val NULLSTORE_REPO = "nullcpy/rvb"
 
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        private const val KEY_COLOR_SCHEME = "color_scheme"
+        private const val KEY_AMOLED = "amoled_mode"
+        private const val KEY_HAPTICS = "haptics_enabled"
         const val KEY_NOTIF = "notifications_enabled"
         const val KEY_NOTIF_RELEASE = "notify_new_release"
         const val KEY_NOTIF_DOWNLOADS = "notify_downloads"

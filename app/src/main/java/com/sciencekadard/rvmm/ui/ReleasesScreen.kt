@@ -45,14 +45,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.font.FontFamily
+import com.sciencekadard.rvmm.ui.theme.IosevkaMono
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sciencekadard.rvmm.ui.theme.LocalExpressiveMotionEnabled
+import com.sciencekadard.rvmm.ui.theme.RVMMMotion
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.sciencekadard.rvmm.data.ReleaseInfo
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReleasesScreen(state: UiState, onRefresh: () -> Unit) {
     var expandedTag by rememberSaveable { mutableStateOf<String?>(null) }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     fun releaseKey(release: ReleaseInfo): String = "${release.repo}|${release.tag}"
     LaunchedEffect(state.releases, state.enabledRepos) {
         if (expandedTag == null || state.releases.none { releaseKey(it) == expandedTag }) {
@@ -60,15 +68,31 @@ fun ReleasesScreen(state: UiState, onRefresh: () -> Unit) {
             expandedTag = first?.let(::releaseKey)
         }
     }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            ExpressiveCollapsingTopBar(
+                title = "Releases",
+                scrollBehavior = scrollBehavior,
+            )
+        },
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+    ) { innerPadding ->
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = innerPadding.calculateTopPadding() + 4.dp,
+            bottom = 112.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            PageHeader(
-                title = "Releases",
-                subtitle = "${state.releases.size} releases from ${state.enabledRepos.joinToString(" + ")}",
+            Text(
+                "${state.releases.size} releases from ${state.enabledRepos.joinToString(" + ")}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (state.error != null) {
@@ -101,6 +125,7 @@ fun ReleasesScreen(state: UiState, onRefresh: () -> Unit) {
             }
         }
     }
+    }
 }
 
 @Composable
@@ -112,12 +137,13 @@ private fun ReleaseCard(
     onToggle: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
+    val expressiveMotion = LocalExpressiveMotionEnabled.current
     val chevron by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        animationSpec = if (expressiveMotion) RVMMMotion.defaultSpatialSpec() else RVMMMotion.calmFadeSpec(),
         label = "releaseChevron",
     )
-    QuietCard {
+    QuietCard(padding = 14.dp) {
         Row(
             modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle),
             verticalAlignment = Alignment.CenterVertically,
@@ -127,7 +153,7 @@ private fun ReleaseCard(
                     Text(
                         text = release.tag,
                         modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = IosevkaMono),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     if (isLatest) {
@@ -161,14 +187,14 @@ private fun ReleaseCard(
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
-            exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) + fadeOut(tween(140)),
+            enter = RVMMMotion.accordionEnter(expressiveMotion),
+            exit = RVMMMotion.accordionExit(expressiveMotion),
         ) {
             Column {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
             if (release.notes.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
                     "Apps in this release",
                     style = MaterialTheme.typography.labelMedium,
@@ -183,14 +209,14 @@ private fun ReleaseCard(
                         Text(note.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                         Text(
                             note.version,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = IosevkaMono),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
             }
             if (release.patches.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
                     "Patch bundles",
                     style = MaterialTheme.typography.labelMedium,
@@ -228,16 +254,15 @@ private fun ReleaseCard(
                 release.cli.forEach { cli ->
                     Text(
                         "CLI  $cli",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = IosevkaMono),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(
+            Spacer(Modifier.height(10.dp))
+            ExpressiveOutlinedButton(
                 onClick = { runCatching { uriHandler.openUri(release.htmlUrl) } },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 Text("Open on GitHub")
             }

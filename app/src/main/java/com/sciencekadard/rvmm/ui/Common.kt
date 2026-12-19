@@ -69,18 +69,6 @@ import androidx.compose.ui.unit.dp
 
 private data class BrandStyle(val color: Color, val glyph: ImageVector?, val letter: String)
 
-// Slides and fades a screen in when it opens.
-@Composable
-fun rememberEnterProgress(): Float {
-    var started by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { started = true }
-    return animateFloatAsState(
-        targetValue = if (started) 1f else 0f,
-        animationSpec = tween(280, easing = FastOutSlowInEasing),
-        label = "enter",
-    ).value
-}
-
 private fun brandStyle(appId: String): BrandStyle {
     val key = appId.lowercase()
     return when {
@@ -170,7 +158,7 @@ fun Tag(text: String, modifier: Modifier = Modifier, emphasized: Boolean = false
 @Composable
 fun InfoRow(label: String, value: String, mono: Boolean = false) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -202,11 +190,11 @@ fun StatusDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp) {
 fun QuietCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    containerColor: Color = MaterialTheme.colorScheme.surface,
-    padding: Dp = 16.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    padding: Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = MaterialTheme.shapes.extraLarge
     val base = modifier.fillMaxWidth()
     val cardModifier = if (onClick != null) base.clip(shape).clickable(onClick = onClick) else base
     Card(
@@ -219,83 +207,13 @@ fun QuietCard(
 }
 
 @Composable
-fun ChoiceChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    val shape = RoundedCornerShape(10.dp)
-    val spec = tween<Color>(200, easing = FastOutSlowInEasing)
-    val container by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, spec, label = "chipFill",
-    )
-    val content by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        spec, label = "chipText",
-    )
-    val borderColor by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant,
-        spec, label = "chipBorder",
-    )
-    val alpha by animateFloatAsState(if (enabled) 1f else 0.4f, tween(180), label = "chipAlpha")
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = shape,
-        color = container,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = modifier.graphicsLayer { this.alpha = alpha }.semantics { this.selected = selected },
-    ) {
-        Text(
-            text = text,
-            color = content,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        )
-    }
-}
-
-@Composable
-fun PageHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    actions: @Composable RowScope.() -> Unit = {},
-) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.semantics { heading() },
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            if (subtitle != null) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, content = actions)
-    }
-}
-
-@Composable
 fun SectionTitle(
     text: String,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -311,12 +229,12 @@ fun SectionTitle(
 @Composable
 fun ErrorBanner(message: String, onRetry: (() -> Unit)? = null) {
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -347,7 +265,7 @@ fun LoadingBox(text: String = "Loading releases") {
         modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        ExpressiveLoadingIndicator(modifier = Modifier.size(44.dp))
         Spacer(Modifier.height(12.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

@@ -1,6 +1,5 @@
 package com.sciencekadard.rvmm.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,18 +13,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -33,14 +33,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sciencekadard.rvmm.data.SettingsStore
+import com.sciencekadard.rvmm.ui.theme.AppHaptic
+import com.sciencekadard.rvmm.ui.theme.rememberAppHaptics
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReposScreen(
     state: UiState,
@@ -48,34 +50,45 @@ fun ReposScreen(
     onToggle: (String, Boolean) -> Unit,
     onAdd: (String) -> String?,
     onRemove: (String) -> Unit,
+    backState: PredictiveBackState? = null,
 ) {
-    BackHandler(onBack = onBack)
-    val enter = rememberEnterProgress()
-    val enterOffset = with(LocalDensity.current) { 20.dp.toPx() }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().graphicsLayer {
-            alpha = enter
-            translationY = (1f - enter) * enterOffset
+    val internalBack = rememberPredictiveBackState(enabled = backState == null, onBack = onBack)
+    val activeBack = backState ?: internalBack
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            ExpressiveCollapsingTopBar(
+                title = "Repositories",
+                scrollBehavior = scrollBehavior,
+                navigationIcon = {
+                    ExpressiveIconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
         },
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection)
+            .predictiveBackSurface(
+                pull = activeBack.progress,
+                direction = activeBack.direction,
+                touchY = activeBack.touchY,
+                exitProgress = activeBack.exitProgress,
+                borderColor = MaterialTheme.colorScheme.outlineVariant,
+            ),
+    ) { innerPadding ->
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = innerPadding.calculateTopPadding() + 4.dp,
+            bottom = 32.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                }
-                Text(
-                    "Repositories",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
         item {
             val on = state.enabledRepos.size
             val total = state.repos.size
@@ -107,6 +120,7 @@ fun ReposScreen(
                 color = MaterialTheme.colorScheme.outline,
             )
         }
+    }
     }
 }
 
@@ -149,14 +163,14 @@ private fun RepoCard(
                 )
             }
             Spacer(Modifier.width(4.dp))
-            Switch(
+            ExpressiveSwitch(
                 checked = enabled,
                 onCheckedChange = onToggle,
                 modifier = Modifier.semantics {
                     contentDescription = "${if (enabled) "Turn off" else "Turn on"} $repo"
                 },
             )
-            IconButton(onClick = onRemove, enabled = canRemove) {
+            ExpressiveIconButton(onClick = onRemove, enabled = canRemove, haptic = AppHaptic.Warning) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = "Remove $repo",
@@ -190,7 +204,7 @@ private fun AddRepoCard(onAdd: (String) -> String?) {
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("github.com/owner/repo") },
             singleLine = true,
-            shape = RoundedCornerShape(12.dp),
+            shape = CircleShape,
             isError = error != null,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -203,7 +217,7 @@ private fun AddRepoCard(onAdd: (String) -> String?) {
             Text(error ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         Spacer(Modifier.height(10.dp))
-        Button(
+        ExpressivePrimaryButton(
             onClick = {
                 val result = onAdd(input)
                 if (result == null) {
@@ -213,8 +227,7 @@ private fun AddRepoCard(onAdd: (String) -> String?) {
                     error = result
                 }
             },
-            shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
         ) {
             Text("Add repository")
         }
