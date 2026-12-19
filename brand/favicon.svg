@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="currentColor">
+  <style>svg{color:#0963c7}@media(prefers-color-scheme:dark){svg{color:#88c3ff}}</style>
+  <path d="M1,22 V4 Q1,2 3,2 H7 L16,11 L25,2 H29 Q31,2 31,4 V22 L25,28 V11 L16,20 L7,11 V28 Z M11,21 L16,26 L21,21 V27 L16,32 L11,27 Z"/>
+</svg>
