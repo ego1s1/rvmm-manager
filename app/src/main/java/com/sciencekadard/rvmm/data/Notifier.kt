@@ -154,11 +154,11 @@ object Notifier {
         notify(context, id, builder)
     }
 
-    fun notifyConfirmation(context: Context, sessionId: Int, label: String) {
+    fun notifyConfirmation(context: Context, sessionId: Int, label: String, uninstall: Boolean) {
         if (!notificationsAllowed(context)) return
         val builder = NotificationCompat.Builder(context, CHANNEL_INSTALLS)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle("Confirm installation of $label")
+            .setContentTitle(if (uninstall) "Confirm removal of $label" else "Confirm installation of $label")
             .setContentText("Open RVMM Manager to continue")
             .setContentIntent(openAppIntent(context))
             .setAutoCancel(true)

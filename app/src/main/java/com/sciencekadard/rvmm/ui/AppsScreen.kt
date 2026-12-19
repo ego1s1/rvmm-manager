@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -22,8 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -32,7 +29,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sciencekadard.rvmm.data.*
-import kotlinx.coroutines.launch
 
 @Composable
 fun AppsScreen(
@@ -40,6 +36,7 @@ fun AppsScreen(
     onRefresh: () -> Unit,
     onOpenRepos: () -> Unit,
     onOpenApp: (AppInfo) -> Unit,
+    onLaunchApp: (AppInfo) -> Unit,
     onInstallSuggested: (AppInfo) -> Unit,
     onInstallKind: (AppInfo, AssetKind) -> Unit,
     onInstallMicroG: (Boolean) -> Unit,
@@ -50,11 +47,7 @@ fun AppsScreen(
     val sourcesKey = state.enabledRepos.joinToString("|")
     var query by rememberSaveable(sourcesKey) { mutableStateOf("") }
     var filter by rememberSaveable(sourcesKey) { mutableStateOf("All") }
-    val latest = state.releases.firstOrNull { it.assets.isNotEmpty() }
     val list = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    var requestSearch by remember { mutableStateOf(false) }
-    val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val groups = remember(state.apps) { groupApps(state.apps) }
     val matches = remember(groups, query) {
@@ -69,21 +62,32 @@ fun AppsScreen(
             }
         }
     }
-    val results = remember(matches, state.installed, state.updates) {
+    val results = remember(matches, state.updates, state.installed, state.device) {
         linkedMapOf(
             "All" to matches,
             "APK" to matches.filter { group -> group.members.any { it.hasApk } },
             "Module" to matches.filter { group -> group.members.any { it.hasModule } },
             "Updates" to matches.filter { group -> group.members.any { state.showsUpdate(it) } },
-            "Installed" to matches.filter { group -> group.members.any { ReleaseParser.installedVersion(it, state.installed) != null } },
         )
     }
-    val installedGroups = remember(matches, state.installed, state.updates) {
-        matches.filter { group -> group.members.any { ReleaseParser.installedVersion(it, state.installed) != null } }
-            .sortedByDescending { group -> group.members.any { state.showsUpdate(it) } }
+    val activeFilter = filter.takeIf { it in results } ?: "All"
+    val filtered = results.getValue(activeFilter)
+    LaunchedEffect(activeFilter) {
+        if (filter != activeFilter) filter = activeFilter
     }
-    val filtered = results.getValue(filter)
-    val searchItemIndex = 3 + if (installedGroups.isEmpty()) 0 else 1 + installedGroups.size
+    val installedGroups = remember(filtered, state.installed, state.updates, state.device) {
+        filtered.filter { group ->
+            group.members.any { ReleaseParser.installedVersion(it, state.installed) != null }
+        }.sortedWith(
+            compareByDescending<AppGroup> { group -> group.members.any(state::showsUpdate) }
+                .thenBy { group -> group.members.firstOrNull()?.name.orEmpty() },
+        )
+    }
+    val installedKeys = remember(installedGroups) { installedGroups.mapTo(hashSetOf()) { it.key } }
+    val catalogGroups = remember(filtered, installedKeys) { filtered.filterNot { it.key in installedKeys } }
+    val installedUpdates = remember(installedGroups, state.updates, state.installed, state.device) {
+        installedGroups.count { group -> group.members.any(state::showsUpdate) }
+    }
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
 
@@ -97,19 +101,6 @@ fun AppsScreen(
             Column {
                 Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
                     ManagerLogo(Modifier.size(44.dp))
-                    FilledTonalIconButton(
-                        onClick = {
-                            scope.launch {
-                                // The search field follows the header, device, MicroG and installed apps.
-                                list.scrollToItem(searchItemIndex)
-                                requestSearch = true
-                            }
-                        },
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = colors.onSurface.copy(alpha = 0.06f), contentColor = colors.onSurface,
-                        ),
-                    ) { Icon(Icons.Outlined.Search, "Search apps") }
                 }
                 Surface(onClick = onOpenRepos, color = androidx.compose.ui.graphics.Color.Transparent,
                     shape = RoundedCornerShape(12.dp)) {
@@ -137,55 +128,17 @@ fun AppsScreen(
         item {
             MicroGCard(state, onInstallMicroG, onRefreshMicroG, onOpenMicroG, onCancelDownload)
         }
-        if (installedGroups.isNotEmpty()) {
-            item {
-                SectionTitle("Installed apps") {
-                    val updates = installedGroups.count { group -> group.members.any { state.showsUpdate(it) } }
-                    latest?.let { release ->
-                        val time = relativeTime(release.publishedAt)
-                        if (time.isNotBlank()) {
-                            Text(time, style = type.bodySmall, color = colors.onSurfaceVariant)
-                            Spacer(Modifier.width(8.dp))
-                        }
-                    }
-                    Text(
-                        if (updates > 0) "$updates with updates" else "${installedGroups.size} installed",
-                        style = type.bodySmall,
-                        color = if (updates > 0) colors.primary else colors.onSurfaceVariant,
-                    )
-                }
-            }
-            items(installedGroups, key = { "installed-${it.key}" }) { group ->
-                Box(Modifier.animateItem()) {
-                    BuildCard(group.members.first(), state, onOpenApp, onInstallSuggested, onCancelDownload,
-                        onInstallKind = onInstallKind, related = group.members)
-                }
-            }
-        }
         item {
             Column {
-                SectionTitle("Patched apps") {
-                    if (installedGroups.isEmpty()) {
-                        latest?.let { release ->
-                            val time = relativeTime(release.publishedAt)
-                            if (time.isNotBlank()) {
-                                Text(time, style = type.bodySmall, color = colors.onSurfaceVariant)
-                                Spacer(Modifier.width(8.dp))
-                            }
-                        }
+                SectionTitle("Apps") {
+                    if (filtered.size != groups.size) {
+                        Text("${filtered.size} of ${groups.size}", style = type.bodySmall, color = colors.onSurfaceVariant)
                     }
-                    Text("${filtered.size} of ${state.apps.size}", style = type.bodySmall, color = colors.onSurfaceVariant)
                 }
                 Spacer(Modifier.height(12.dp))
-                LaunchedEffect(requestSearch) {
-                    if (requestSearch) {
-                        focus.requestFocus()
-                        requestSearch = false
-                    }
-                }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Search apps or packages") },
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = {
@@ -206,7 +159,7 @@ fun AppsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     results.forEach { (label, apps) ->
-                        val selected = label == filter
+                        val selected = label == activeFilter
                         val labelColor by animateColorAsState(
                             if (selected) colors.onSurface else colors.onSurfaceVariant, tween(200), label = "filterColor",
                         )
@@ -235,6 +188,27 @@ fun AppsScreen(
             }
         }
         state.error?.let { item { ErrorBanner(it, onRetry = onRefresh) } }
+        if (installedGroups.isNotEmpty()) {
+            item {
+                SectionTitle("Installed apps") {
+                    Text(
+                        when (installedUpdates) {
+                            0 -> "${installedGroups.size} installed"
+                            1 -> "1 update available"
+                            else -> "$installedUpdates updates available"
+                        },
+                        style = type.bodySmall,
+                        color = if (installedUpdates > 0) colors.primary else colors.onSurfaceVariant,
+                    )
+                }
+            }
+            items(installedGroups, key = { "app-${it.key}" }) { group ->
+                Box(Modifier.animateItem()) {
+                    BuildCard(group.members.first(), state, onOpenApp, onInstallSuggested, onCancelDownload,
+                        onInstallKind = onInstallKind, related = group.members, onLaunchApp = onLaunchApp)
+                }
+            }
+        }
         when {
             state.loading && state.apps.isEmpty() -> item { LoadingBox() }
             state.apps.isEmpty() -> item {
@@ -246,31 +220,27 @@ fun AppsScreen(
             }
             filtered.isEmpty() -> item {
                 QuietCard {
-                    Text("No matching apps", style = type.titleSmall)
+                    Text(
+                        if (activeFilter == "Updates" && query.isBlank()) "No updates available" else "No matching apps",
+                        style = type.titleSmall,
+                    )
                     TextButton(onClick = {
                         query = ""
                         filter = "All"
                         focusManager.clearFocus()
                     }) {
-                        Text("Clear search and filters")
+                        Text(if (query.isBlank()) "Show all apps" else "Clear search and filters")
                     }
                 }
             }
-            else -> {
-                val firstOther = filtered.indexOfFirst { it.key !in state.mainAppIds }
-                itemsIndexed(filtered, key = { _, group -> "app-${group.key}" }) { index, group ->
-                    Column(
-                        Modifier.animateItem().fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        if (index == firstOther) {
-                            Text(
-                                "Other apps",
-                                style = type.titleMedium,
-                                color = colors.onBackground,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
+            catalogGroups.isNotEmpty() -> {
+                item {
+                    SectionTitle(if (installedGroups.isEmpty()) "Patched apps" else "More apps") {
+                        Text("${catalogGroups.size}", style = type.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                }
+                items(catalogGroups, key = { "app-${it.key}" }) { group ->
+                    Box(Modifier.animateItem()) {
                         BuildCard(group.members.first(), state, onOpenApp, onInstallSuggested, onCancelDownload,
                             onInstallKind = onInstallKind, related = group.members)
                     }
@@ -329,6 +299,7 @@ fun BuildCard(
     onCancel: (String) -> Unit,
     onInstallKind: ((AppInfo, AssetKind) -> Unit)? = null,
     related: List<AppInfo> = emptyList(),
+    onLaunchApp: ((AppInfo) -> Unit)? = null,
 ) {
     val members = related.ifEmpty { listOf(app) }
     val installedMembers = members.filter { ReleaseParser.installedVersion(it, state.installed) != null }
@@ -433,7 +404,14 @@ fun BuildCard(
         } else {
             if (failed != null) Text(failed.error, color = colors.error, style = type.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (suggestion != null && !blocked) {
+                val canLaunch = current != null && onLaunchApp != null
+                val launchFirst = canLaunch && !update && failed == null
+                if (launchFirst) {
+                    Button(onClick = { onLaunchApp?.invoke(activeApp) }, shape = RoundedCornerShape(12.dp)) {
+                        Text("Open app")
+                    }
+                }
+                if (!launchFirst && suggestion != null && !blocked) {
                     val action = when {
                         update -> if (experimentalUpdate) "Update (Experimental)" else "Update"
                         current != null -> "Reinstall"
@@ -444,7 +422,12 @@ fun BuildCard(
                         Text(if (suggestion.kind == AssetKind.MODULE) "Open module" else "$action APK")
                     }
                 }
-                if (alternate) {
+                if (canLaunch && !launchFirst) {
+                    OutlinedButton(onClick = { onLaunchApp?.invoke(activeApp) }, shape = RoundedCornerShape(12.dp)) {
+                        Text("Open app")
+                    }
+                }
+                if (alternate && !launchFirst) {
                     OutlinedButton(onClick = { onInstallKind?.invoke(activeApp, other) }, shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
                         Text(if (other == AssetKind.MODULE) "Open module" else "Install APK")

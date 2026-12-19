@@ -17,7 +17,13 @@ data class DeviceInfo(
     val isRootLikely: Boolean get() = rootManager != null
 
     val hardwareLabel: String
-        get() = listOf(manufacturer, model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Android device" }
+        get() {
+            if (model.startsWith("Android SDK built for", ignoreCase = true)) return "Android emulator"
+            return listOf(manufacturer, model)
+                .filter { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+                .joinToString(" ")
+                .ifBlank { "Android device" }
+        }
 
     val archSummary: String
         get() = when (arch) {
@@ -37,6 +43,10 @@ data class DeviceInfo(
 object DeviceDetector {
 
     fun detect(context: Context): DeviceInfo {
+        return detectHardware().copy(rootManager = detectRootManager(context))
+    }
+
+    fun detectHardware(): DeviceInfo {
         val abis = Build.SUPPORTED_ABIS.toList()
         val supported = LinkedHashSet<String>()
         for (abi in abis) {
@@ -64,11 +74,11 @@ object DeviceDetector {
             abis = abis,
             arch = arch,
             supportedArches = supported,
-            rootManager = detectRootManager(context),
+            rootManager = null,
         )
     }
 
-    private fun detectRootManager(context: Context): String? {
+    fun detectRootManager(context: Context): String? {
         val managers = listOf(
             "com.topjohnwu.magisk" to "Magisk",
             "io.github.huskydg.magisk" to "Magisk",

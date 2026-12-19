@@ -120,7 +120,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val repository = (application as RVMMApp).repository
     private val store = repository.settingsStore
-    private val device: DeviceInfo = DeviceDetector.detect(application)
+    // ABI and Android version are safe to read immediately; package and filesystem
+    // checks for root managers run in the background after the first frame.
+    private var device: DeviceInfo = DeviceDetector.detectHardware()
 
     private val _state = MutableStateFlow(
         UiState(
@@ -130,10 +132,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             disabledRepos = store.disabledRepos(),
             device = device,
             lastChecked = store.enabledRepos().maxOfOrNull { store.lastChecked(it) } ?: 0L,
-            microg = MicroGState(
-                installedVersion = MicroG.installedVersion(application),
-                release = repository.cachedMicroG(),
-            ),
+            microg = MicroGState(release = repository.cachedMicroG()),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -156,6 +155,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         loadCachedSources()
+        viewModelScope.launch {
+            val rootManager = withContext(Dispatchers.IO) { DeviceDetector.detectRootManager(appContext) }
+            if (rootManager != device.rootManager) {
+                device = device.copy(rootManager = rootManager)
+                _state.update { it.copy(device = device) }
+                rebuildUpdates()
+            }
+        }
         viewModelScope.launch { refresh(force = false) }
         viewModelScope.launch { refreshMicroG() }
         viewModelScope.launch {
@@ -286,7 +293,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun refreshInstalledNow() {
-        val apps = (_state.value.apps + sourceApps.values.flatten()).distinctBy { it.appId }
+        val enabledSources = _state.value.enabledRepos
+        val apps = (_state.value.apps + enabledSources.flatMap { sourceApps[it].orEmpty() })
+            .distinctBy { it.appId }
         val scan = withContext(Dispatchers.IO) { repository.scanInstalled(apps) }
         val microgVersion = withContext(Dispatchers.IO) { MicroG.installedVersion(appContext) }
         _state.update {

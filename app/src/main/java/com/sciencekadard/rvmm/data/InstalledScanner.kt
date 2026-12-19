@@ -25,9 +25,13 @@ object InstalledScanner {
     )
 
     fun scan(context: Context, apps: List<AppInfo>): ScanResult {
-        val snapshots = installedSnapshots(context)
+        // Query only package names represented by this catalog. Enumerating every
+        // installed package and parsing signer data for each one makes startup slow
+        // on devices with large app libraries.
+        val snapshots = installedSnapshots(context, apps)
         val installed = HashMap<String, InstalledApp>()
         val icons = HashMap<String, Bitmap>()
+        val iconCache = HashMap<String, Bitmap?>()
         for (app in apps) {
             detect(context, app, snapshots)?.let { installed[app.appId] = it }
         }
@@ -37,9 +41,20 @@ object InstalledScanner {
                 app.apkPackage,
                 app.packageName,
             ).distinct()
-            loadIcon(context, candidates)?.let { icons[app.appId] = it }
+            for (pkg in candidates) {
+                val icon = if (iconCache.containsKey(pkg)) iconCache[pkg] else {
+                    loadIcon(context, pkg).also { iconCache[pkg] = it }
+                }
+                if (icon != null) {
+                    icons[app.appId] = icon
+                    break
+                }
+            }
         }
-        loadIcon(context, listOf(MicroG.PACKAGE))?.let { icons["microg"] = it }
+        val microg = if (iconCache.containsKey(MicroG.PACKAGE)) iconCache[MicroG.PACKAGE] else {
+            loadIcon(context, MicroG.PACKAGE).also { iconCache[MicroG.PACKAGE] = it }
+        }
+        if (microg != null) icons["microg"] = microg
         return ScanResult(installed = installed, icons = icons)
     }
 
@@ -56,7 +71,7 @@ object InstalledScanner {
         if (candidates.isEmpty()) return null
         val ordered = candidates.sortedBy { pkg -> if (stock != null && pkg == stock) 1 else 0 }
         for (pkg in ordered) {
-            val snap = snapshots[pkg] ?: snapshot(context, pkg) ?: continue
+            val snap = snapshots[pkg] ?: continue
             if (!isPatched(context, stock ?: pkg, snap)) continue
             return InstalledApp(snap.version, pkg, snap.code, snap.signers)
         }
@@ -76,43 +91,32 @@ object InstalledScanner {
         return true
     }
 
-    private fun installedSnapshots(context: Context): Map<String, PackageSnapshot> {
+    private fun installedSnapshots(context: Context, apps: List<AppInfo>): Map<String, PackageSnapshot> {
         val pm = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) {
             PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
         } else {
             PackageManager.GET_SIGNATURES
         }
-        val list: List<PackageInfo> = try {
-            @Suppress("DEPRECATION")
-            pm.getInstalledPackages(flags)
-        } catch (_: Exception) {
-            return emptyMap()
-        }
-        val map = HashMap<String, PackageSnapshot>(list.size)
-        for (info in list) {
-            map[info.packageName] = snapshotOf(info)
+        val candidates = apps.asSequence()
+            .flatMap { sequenceOf(it.apkPackage, it.packageName) }
+            .filterNotNull()
+            .distinct()
+            .toList()
+        val map = HashMap<String, PackageSnapshot>(candidates.size)
+        for (packageName in candidates) {
+            val info = try {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(packageName, flags)
+            } catch (_: Exception) {
+                continue
+            }
+            map[packageName] = snapshotOf(info)
         }
         return map
     }
 
-    private fun snapshot(context: Context, packageName: String): PackageSnapshot? {
-        val pm = context.packageManager
-        val info: PackageInfo = try {
-            val flags = if (Build.VERSION.SDK_INT >= 28) {
-                PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
-            } else {
-                PackageManager.GET_SIGNATURES
-            }
-            @Suppress("DEPRECATION")
-            pm.getPackageInfo(packageName, flags)
-        } catch (_: Exception) {
-            return null
-        }
-        return snapshotOf(info)
-    }
-
-    private fun snapshotOf(info: PackageInfo): PackageSnapshot {
+    private fun snapshotOf(info: android.content.pm.PackageInfo): PackageSnapshot {
         val packageName = info.packageName.orEmpty()
         return PackageSnapshot(
             packageName = packageName,
@@ -122,6 +126,21 @@ object InstalledScanner {
             systemApp = (info.applicationInfo?.flags ?: 0) and
                 (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
         )
+    }
+
+    private fun snapshot(context: Context, packageName: String): PackageSnapshot? {
+        val flags = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val info = try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(packageName, flags)
+        } catch (_: Exception) {
+            return null
+        }
+        return snapshotOf(info)
     }
 
     @Suppress("DEPRECATION")
@@ -164,17 +183,14 @@ object InstalledScanner {
         }.toSet()
     }
 
-    private fun loadIcon(context: Context, packages: List<String>): Bitmap? {
+    private fun loadIcon(context: Context, packageName: String): Bitmap? {
         val pm = context.packageManager
-        for (pkg in packages) {
-            try {
-                val drawable = pm.getApplicationIcon(pkg)
-                return drawable.toBitmap(128, 128, Bitmap.Config.ARGB_8888)
-            } catch (_: Exception) {
-                // Package is not installed or has no icon.
-            }
+        return try {
+            pm.getApplicationIcon(packageName).toBitmap(72, 72, Bitmap.Config.ARGB_8888)
+        } catch (_: Exception) {
+            // Package is not installed or has no icon.
+            null
         }
-        return null
     }
 
     private const val PLAY_STORE = "com.android.vending"

@@ -38,9 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -133,18 +130,9 @@ fun AppRoot(viewModel: AppViewModel) {
             bars.isAppearanceLightNavigationBars = light
         }
     }
-    val mint = if (light) Color(0xFFD5FBEB) else Color(0xFF102824)
-    val blue = if (light) Color(0xFFCFE5FF) else Color(0xFF122540)
-
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = bg,
         contentColor = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.drawBehind {
-            drawRect(bg)
-            val depth = 316.dp.toPx()
-            drawRect(Brush.radialGradient(listOf(mint, mint.copy(alpha = 0f)), Offset.Zero, depth))
-            drawRect(Brush.radialGradient(listOf(blue, blue.copy(alpha = 0f)), Offset(size.width, 0f), depth))
-        },
         topBar = {
             state.installing?.let { label ->
                 Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
@@ -242,6 +230,7 @@ fun AppRoot(viewModel: AppViewModel) {
                             },
                             onInstallSuggested = viewModel::installSuggested,
                             onInstallKind = { app, kind -> viewModel.install(app, kind) },
+                            onLaunchApp = viewModel::openApp,
                             onInstallMicroG = viewModel::installMicroG,
                             onRefreshMicroG = viewModel::refreshMicroG,
                             onOpenMicroG = viewModel::openMicroG,
@@ -338,9 +327,7 @@ private fun AppDock(
     val slot by animateDpAsState(if (showRefresh) 48.dp else 0.dp, spec, label = "refreshSlot")
     val gap by animateDpAsState(if (showRefresh) 8.dp else 0.dp, spec, label = "refreshGap")
     Box(
-        modifier.fillMaxWidth().background(
-            Brush.verticalGradient(listOf(colors.background.copy(alpha = 0f), colors.background)),
-        ).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().background(colors.background).padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(
             Modifier.widthIn(max = 456.dp).fillMaxWidth().align(Alignment.Center),

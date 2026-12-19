@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.FileInputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 object InstallEvents {
     data class Result(
@@ -86,7 +87,7 @@ class InstallResultReceiver : BroadcastReceiver() {
                 return
             }
             // Only the resumed activity should launch Android's user confirmation.
-            Notifier.notifyConfirmation(context, result.sessionId, result.label)
+            Notifier.notifyConfirmation(context, result.sessionId, result.label, result.uninstall)
             InstallEvents.requestConfirmation(InstallEvents.Confirmation(result, confirmation))
             return
         }
@@ -95,6 +96,10 @@ class InstallResultReceiver : BroadcastReceiver() {
 }
 
 object InstallManager {
+
+    // Install sessions provide their own IDs. Give uninstall requests separate,
+    // unique IDs so rapid requests cannot overwrite one another's callback.
+    private val uninstallSessionIds = AtomicInteger(-1)
 
     fun canInstallPackages(context: Context): Boolean =
         context.packageManager.canRequestPackageInstalls()
@@ -152,14 +157,16 @@ object InstallManager {
     fun uninstallApp(context: Context, label: String, packageName: String): Boolean {
         try {
             val installer = context.packageManager.packageInstaller
+            val sessionId = uninstallSessionIds.getAndDecrement()
             val intent = Intent(context, InstallResultReceiver::class.java).apply {
-                putExtra("rvmm_session", packageName.hashCode() and 0x7fffffff)
+                putExtra("rvmm_session", sessionId)
                 putExtra("rvmm_label", label)
                 putExtra("rvmm_uninstall", true)
                 setPackage(context.packageName)
+                data = Uri.parse("rvmm://uninstall/$sessionId/$packageName")
             }
             val callback = PendingIntent.getBroadcast(
-                context, packageName.hashCode(), intent,
+                context, sessionId, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
             )
             installer.uninstall(packageName, callback.intentSender)
