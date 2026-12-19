@@ -4,7 +4,7 @@ RVMM Manager is an Android app for browsing, installing, and updating patched AP
 
 ## Download
 
-Get the APK from [GitHub Releases](../../releases/latest). Requires Android 8.0 or newer.
+Get the APK from [GitHub Releases](https://github.com/not-ayan/rvmm-manager/releases/latest). Requires Android 8.0 or newer.
 
 ## Build
 
