@@ -8,7 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,26 +25,42 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -56,6 +72,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -103,10 +121,9 @@ fun SettingsScreen(
     onAutoUpdate: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    val haptics = rememberAppHaptics()
     var permissionGranted by remember { mutableStateOf(notificationPermissionGranted(context)) }
-    var systemEnabled by remember {
-        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
-    }
+    var systemEnabled by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted -> permissionGranted = granted }
@@ -127,10 +144,9 @@ fun SettingsScreen(
     if (confirmDeletion) {
         AlertDialog(
             onDismissRequest = { confirmDeletion = false },
+            icon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
             title = { Text("Delete downloaded files?") },
-            text = {
-                Text("Removes saved APKs and modules from RVMM. Installed apps stay on your device.")
-            },
+            text = { Text("Removes saved APKs and modules from RVMM. Installed apps stay untouched.") },
             confirmButton = {
                 ExpressiveTextButton(
                     onClick = {
@@ -138,7 +154,7 @@ fun SettingsScreen(
                         onDeleteDownloads()
                     },
                     haptic = AppHaptic.Warning,
-                ) { Text("Delete files", color = MaterialTheme.colorScheme.error) }
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 ExpressiveTextButton(onClick = { confirmDeletion = false }) { Text("Cancel") }
@@ -148,19 +164,24 @@ fun SettingsScreen(
 
     val settings = state.settings
     val device = state.device
-    val autoOptions = listOf(
-        0 to "Off",
-        1 to "1h",
-        3 to "3h",
-        6 to "6h",
-        12 to "12h",
-        24 to "24h",
-    )
+    val autoOptions = remember {
+        listOf(
+            0 to "Off",
+            1 to "Every 1h",
+            3 to "Every 3h",
+            6 to "Every 6h",
+            12 to "Every 12h",
+            24 to "Every 24h",
+        )
+    }
+    val currentIntervalLabel = autoOptions.firstOrNull { it.first == settings.autoCheckHours }?.second ?: "Every 6h"
+    var intervalMenuOpen by remember { mutableStateOf(false) }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val colors = MaterialTheme.colorScheme
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = colors.background,
         topBar = {
             ExpressiveCollapsingTopBar(
                 title = "Settings",
@@ -177,251 +198,365 @@ fun SettingsScreen(
                 top = innerPadding.calculateTopPadding() + 4.dp,
                 bottom = 112.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            // 1. Repositories (primary action right at the top)
+            // 1. Repositories (Primary action group)
             item {
-                QuietCard(onClick = onOpenRepos, padding = 16.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.primaryContainer,
-                                    RoundedCornerShape(12.dp),
-                                ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "Repositories",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Spacer(Modifier.height(1.dp))
-                            Text(
-                                "${state.repos.size} saved · ${state.enabledRepos.size} on",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontFamily = FontFamily.Monospace,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Open repositories",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                SettingsGroupHeader("Sources")
+                SettingsGroup {
+                    SettingsActionRow(
+                        icon = Icons.Rounded.FolderOpen,
+                        title = "Repositories",
+                        subtitle = "${state.repos.size} saved · ${state.enabledRepos.size} enabled",
+                        onClick = onOpenRepos,
+                        badge = true,
+                    )
                 }
             }
 
             // 2. Updates & Notifications
             item {
-                SettingsSection(
-                    title = "Updates & Notifications",
-                    icon = Icons.Rounded.Notifications,
-                ) {
-                    if (Build.VERSION.SDK_INT >= 33 && !permissionGranted) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp),
+                SettingsGroupHeader("Updates & Notifications")
+                if (Build.VERSION.SDK_INT >= 33 && !permissionGranted) {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            Icon(
+                                Icons.Rounded.NotificationsActive,
+                                contentDescription = null,
+                                tint = colors.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Allow notifications",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onSecondaryContainer,
+                                )
+                                Text(
+                                    "Needed for update alerts on Android 13+",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSecondaryContainer.copy(alpha = 0.8f),
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            ExpressivePrimaryButton(
+                                onClick = { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                             ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        "Permission needed",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    )
-                                    Text(
-                                        "Allow alerts on Android 13+",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                ExpressivePrimaryButton(
-                                    onClick = {
-                                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                ) {
-                                    Text("Allow")
-                                }
+                                Text("Allow")
                             }
                         }
                     }
-
-                    if (!systemEnabled) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp),
-                        ) {
-                            Text(
-                                "Notifications are disabled in Android system settings.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
+                }
+                if (!systemEnabled) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = colors.errorContainer,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    ) {
+                        Text(
+                            "Notifications are turned off in system settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
                     }
-
-                    SwitchRow(
-                        title = "Enable notifications",
-                        subtitle = "Master switch for all app alerts",
+                }
+                SettingsGroup {
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.Notifications,
+                        title = "Notifications",
+                        subtitle = "Master switch for alerts",
                         checked = settings.notificationsEnabled,
                         onCheckedChange = onNotifications,
                     )
-                    SwitchRow(
+                    SettingsRowGap()
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.SystemUpdateAlt,
                         title = "New release alerts",
-                        subtitle = "Notify when a new build is published",
+                        subtitle = "When a build is published",
                         checked = settings.notifyNewRelease && settings.notificationsEnabled,
                         enabled = settings.notificationsEnabled,
                         onCheckedChange = onNotifyRelease,
                     )
-                    SwitchRow(
+                    SettingsRowGap()
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.Download,
                         title = "Download & install alerts",
-                        subtitle = "Progress, finished files, and install results",
+                        subtitle = "Progress and completion status",
                         checked = settings.notifyDownloads && settings.notificationsEnabled,
                         enabled = settings.notificationsEnabled,
                         onCheckedChange = onNotifyDownloads,
                     )
-
-                    SectionDivider()
-
-                    Text(
-                        "Automatic checks",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        "Background check interval while notifications are on",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    ExpressiveChoiceGroup(
-                        options = autoOptions.map { ChoiceOption(it.second) },
-                        selectedIndex = autoOptions
-                            .indexOfFirst { it.first == settings.autoCheckHours }
-                            .coerceAtLeast(0),
-                        enabled = settings.notificationsEnabled,
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-                        onSelect = { idx -> onAutoCheckHours(autoOptions[idx].first) },
-                    )
-
-                    SectionDivider()
-
-                    SwitchRow(
+                    SettingsRowGap()
+                    Box {
+                        ListItem(
+                            headlineContent = {
+                                Text(
+                                    "Background checks",
+                                    color = if (settings.notificationsEnabled) colors.onSurface else colors.onSurface.copy(alpha = 0.5f),
+                                )
+                            },
+                            supportingContent = {
+                                Text(
+                                    currentIntervalLabel,
+                                    color = if (settings.notificationsEnabled) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.5f),
+                                )
+                            },
+                            leadingContent = {
+                                Icon(
+                                    Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = if (settings.notificationsEnabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.4f),
+                                )
+                            },
+                            trailingContent = {
+                                Icon(
+                                    Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Choose interval",
+                                    tint = if (settings.notificationsEnabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.4f),
+                                )
+                            },
+                            colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerLow),
+                            modifier = Modifier.clickable(enabled = settings.notificationsEnabled) {
+                                haptics(AppHaptic.Select)
+                                intervalMenuOpen = true
+                            },
+                        )
+                        ExpressiveDropdownMenu(
+                            expanded = intervalMenuOpen,
+                            onDismissRequest = { intervalMenuOpen = false },
+                        ) {
+                            autoOptions.forEach { (hours, label) ->
+                                val selected = settings.autoCheckHours == hours
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            label,
+                                            color = if (selected) colors.primary else colors.onSurface,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        if (selected) {
+                                            Icon(Icons.Rounded.Check, null, tint = colors.primary)
+                                        }
+                                    },
+                                    onClick = {
+                                        haptics(AppHaptic.Select)
+                                        intervalMenuOpen = false
+                                        onAutoCheckHours(hours)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    SettingsRowGap()
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.Refresh,
                         title = "Auto-update APKs",
-                        subtitle = "Download APK updates and open installer automatically",
+                        subtitle = "Download updates and open installer",
                         checked = settings.autoUpdate,
                         onCheckedChange = onAutoUpdate,
                     )
-                    Spacer(Modifier.height(8.dp))
-                    ExpressiveOutlinedButton(
+                    SettingsRowGap()
+                    SettingsActionRow(
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        title = "System notification settings",
+                        subtitle = "Channels and OS overrides",
                         onClick = {
-                            try {
+                            runCatching {
                                 val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                                     putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
                                 context.startActivity(intent)
-                            } catch (_: Exception) {
-                                // System notification settings screen unavailable.
                             }
                         },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text("System notification settings")
-                    }
+                    )
                 }
             }
 
             // 3. Device & MicroG
             item {
-                SettingsSection(title = "Device & MicroG", icon = Icons.Rounded.Smartphone) {
-                    InfoRow("Hardware", device.hardwareLabel)
-                    InfoRow("Android", "${device.androidRelease} (API ${device.sdkInt})")
-                    InfoRow("CPU", device.archSummary)
-                    InfoRow("Root manager", device.rootManager ?: "Not detected")
-                    InfoRow(
-                        "Suggested build",
-                        "${device.suggestedKind.longLabel} · ${shortArch(device.arch)}",
-                    )
-                    InfoRow(
-                        "MicroG",
-                        when {
-                            !state.microg.installed -> "Not installed (required)"
-                            state.microg.hasUpdate -> "v${state.microg.installedVersion} · update available"
-                            else -> "v${state.microg.installedVersion} installed"
-                        },
-                        mono = state.microg.installed,
-                    )
-                    if (!state.microg.installed || state.microg.hasUpdate) {
-                        Spacer(Modifier.height(10.dp))
-                        ExpressiveOutlinedButton(
-                            onClick = { onOpenOnboarding(2) },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                SettingsGroupHeader("Device & MicroG")
+                SettingsGroup {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.primaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         ) {
-                            Text(if (state.microg.installed) "Update MicroG" else "Set up MicroG")
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.primary,
+                                modifier = Modifier.size(38.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Rounded.Smartphone,
+                                        contentDescription = null,
+                                        tint = colors.onPrimary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    device.hardwareLabel.ifBlank { "This device" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "Android ${device.androidRelease} (API ${device.sdkInt}) · ${device.suggestedKind.label}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onPrimaryContainer.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
+                    SettingsRowGap()
+                    ListItem(
+                        headlineContent = { Text("Architecture") },
+                        supportingContent = { Text(device.archSummary) },
+                        leadingContent = { Icon(Icons.Rounded.Memory, null, tint = colors.onSurfaceVariant) },
+                        trailingContent = {
+                            Tag(shortArch(device.arch))
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                    SettingsRowGap()
+                    ListItem(
+                        headlineContent = { Text("Root manager") },
+                        supportingContent = { Text(device.rootManager ?: "Not detected") },
+                        leadingContent = { Icon(Icons.Rounded.Security, null, tint = colors.onSurfaceVariant) },
+                        trailingContent = {
+                            Tag(
+                                if (device.rootManager != null) "Root" else "Non-root",
+                                emphasized = device.rootManager != null,
+                            )
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                    SettingsRowGap()
+                    ListItem(
+                        headlineContent = { Text("MicroG") },
+                        supportingContent = {
+                            Text(
+                                when {
+                                    !state.microg.installed -> "Required for Google sign-in"
+                                    state.microg.hasUpdate -> "v${state.microg.installedVersion} → update available"
+                                    else -> "Installed · v${state.microg.installedVersion}"
+                                },
+                                color = when {
+                                    !state.microg.installed -> colors.error
+                                    state.microg.hasUpdate -> colors.primary
+                                    else -> colors.secondary
+                                },
+                            )
+                        },
+                        leadingContent = {
+                            Icon(
+                                Icons.Rounded.AccountCircle,
+                                contentDescription = null,
+                                tint = when {
+                                    !state.microg.installed -> colors.error
+                                    state.microg.hasUpdate -> colors.primary
+                                    else -> colors.secondary
+                                },
+                            )
+                        },
+                        trailingContent = {
+                            if (!state.microg.installed || state.microg.hasUpdate) {
+                                ExpressiveTonalButton(
+                                    onClick = { onOpenOnboarding(2) },
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                ) {
+                                    Text(if (state.microg.installed) "Update" else "Set up")
+                                }
+                            } else {
+                                Tag("Ready", emphasized = true)
+                            }
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
                 }
             }
 
             // 4. Storage & Data
             item {
-                SettingsSection(title = "Storage & Data", icon = Icons.Rounded.Storage) {
-                    InfoRow(
-                        "Repositories on",
-                        state.enabledRepos.joinToString(", ").ifBlank { "None" },
-                        mono = state.enabledRepos.isNotEmpty(),
+                SettingsGroupHeader("Storage & Data")
+                val busy = state.installing != null || state.downloads.values.any { it is DownloadState.Running }
+                SettingsGroup {
+                    ListItem(
+                        headlineContent = { Text("Active repositories") },
+                        supportingContent = {
+                            Text(
+                                state.enabledRepos.joinToString(", ").ifBlank { "None" },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        leadingContent = { Icon(Icons.Rounded.FolderOpen, null, tint = colors.onSurfaceVariant) },
+                        trailingContent = { Tag("${state.enabledRepos.size}") },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
-                    InfoRow("Last checked", formatMillis(state.lastChecked))
-                    Spacer(Modifier.height(10.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    SettingsRowGap()
+                    ListItem(
+                        headlineContent = { Text("Last checked") },
+                        supportingContent = { Text(formatMillis(state.lastChecked)) },
+                        leadingContent = { Icon(Icons.Rounded.Schedule, null, tint = colors.onSurfaceVariant) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                    SettingsRowGap()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        ExpressiveOutlinedButton(
+                        ExpressiveTonalButton(
                             onClick = onClearCache,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         ) {
-                            Text("Clear cache")
+                            Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Clear cache", maxLines = 1)
                         }
                         ExpressiveOutlinedButton(
                             onClick = { confirmDeletion = true },
-                            enabled = state.installing == null &&
-                                state.downloads.values.none { it is DownloadState.Running },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         ) {
-                            Text("Delete downloads")
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                null,
+                                tint = if (!busy) colors.error else colors.onSurface.copy(alpha = 0.38f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "Delete files",
+                                color = if (!busy) colors.error else colors.onSurface.copy(alpha = 0.38f),
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
@@ -429,78 +564,81 @@ fun SettingsScreen(
 
             // 5. Appearance
             item {
-                SettingsSection(title = "Appearance", icon = Icons.Rounded.Palette) {
-                    Text(
-                        "Theme",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    val themeModes = listOf(
-                        "system" to ChoiceOption("System", Icons.Rounded.BrightnessAuto),
-                        "light" to ChoiceOption("Light", Icons.Rounded.LightMode),
-                        "dark" to ChoiceOption("Dark", Icons.Rounded.DarkMode),
-                    )
-                    ExpressiveChoiceGroup(
-                        options = themeModes.map { it.second },
-                        selectedIndex = themeModes
-                            .indexOfFirst { it.first == settings.themeMode }
-                            .coerceAtLeast(0),
-                        onSelect = { onTheme(themeModes[it].first) },
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        "Color scheme",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    SchemePickerRow(
-                        settings = settings,
-                        onDynamic = { onDynamicColor(true) },
-                        onScheme = onColorScheme,
-                    )
-                    SectionDivider()
+                SettingsGroupHeader("Appearance")
+                SettingsGroup {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        val themeModes = listOf(
+                            "system" to ChoiceOption("System", Icons.Rounded.BrightnessAuto),
+                            "light" to ChoiceOption("Light", Icons.Rounded.LightMode),
+                            "dark" to ChoiceOption("Dark", Icons.Rounded.DarkMode),
+                        )
+                        ExpressiveChoiceGroup(
+                            options = themeModes.map { it.second },
+                            selectedIndex = themeModes.indexOfFirst { it.first == settings.themeMode }.coerceAtLeast(0),
+                            onSelect = { onTheme(themeModes[it].first) },
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            "Color scheme",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        SchemePickerRow(
+                            settings = settings,
+                            onDynamic = { onDynamicColor(true) },
+                            onScheme = onColorScheme,
+                        )
+                    }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        SwitchRow(
+                        SettingsRowGap()
+                        SettingsSwitchRow(
+                            icon = Icons.Rounded.Palette,
                             title = "Material You colors",
-                            subtitle = "Use wallpaper palette automatically",
+                            subtitle = "Match your wallpaper palette",
                             checked = settings.dynamicColor,
                             onCheckedChange = onDynamicColor,
                         )
                     }
-                    SwitchRow(
+                    SettingsRowGap()
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.DarkMode,
                         title = "AMOLED true black",
-                        subtitle = "Pure black background in dark mode",
+                        subtitle = "Pure black surfaces in dark mode",
                         checked = settings.amoled,
                         onCheckedChange = onAmoled,
                     )
-                    SwitchRow(
+                    SettingsRowGap()
+                    SettingsSwitchRow(
+                        icon = Icons.Rounded.Vibration,
                         title = "Haptic feedback",
-                        subtitle = "Subtle haptics on taps and toggles",
+                        subtitle = "Tactile response on interactions",
                         checked = settings.hapticsEnabled,
                         onCheckedChange = onHaptics,
                     )
                 }
             }
 
-            // 6. About (compact footer card)
+            // 6. About
             item {
-                SettingsSection(title = "About", icon = Icons.Rounded.Info) {
-                    ManagerName()
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Version ${BuildConfig.VERSION_NAME} · Kotlin & Jetpack Compose",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    ExpressiveOutlinedButton(
-                        onClick = { onOpenOnboarding(0) },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    ) {
-                        Text("Run setup again")
+                SettingsGroupHeader("About")
+                SettingsGroup {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        ManagerName()
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Version ${BuildConfig.VERSION_NAME} · Material 3 Expressive",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
                     }
+                    SettingsRowGap()
+                    SettingsActionRow(
+                        icon = Icons.Rounded.RestartAlt,
+                        title = "Run setup again",
+                        subtitle = "Re-open onboarding and MicroG guide",
+                        onClick = { onOpenOnboarding(0) },
+                    )
                 }
             }
         }
@@ -508,40 +646,82 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSection(
-    title: String,
-    icon: ImageVector,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    QuietCard(padding = 16.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        content()
+private fun SettingsGroupHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge),
+    ) {
+        Column(Modifier.fillMaxWidth(), content = content)
     }
 }
 
 @Composable
-private fun SectionDivider() {
-    Spacer(Modifier.height(6.dp))
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    Spacer(Modifier.height(10.dp))
+private fun SettingsRowGap() {
+    androidx.compose.material3.HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+    )
 }
 
 @Composable
-private fun SwitchRow(
+private fun SettingsActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    badge: Boolean = false,
+) {
+    val haptics = rememberAppHaptics()
+    val colors = MaterialTheme.colorScheme
+    ListItem(
+        headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingContent = {
+            if (badge) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.primaryContainer,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            icon,
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            } else {
+                Icon(icon, contentDescription = null, tint = colors.onSurfaceVariant)
+            }
+        },
+        trailingContent = {
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant)
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable {
+            haptics(AppHaptic.Select)
+            onClick()
+        },
+    )
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    icon: ImageVector,
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -549,48 +729,43 @@ private fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val haptics = rememberAppHaptics()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Switch,
-                onValueChange = { newValue ->
-                    haptics(if (newValue) AppHaptic.ToggleOn else AppHaptic.ToggleOff)
-                    onCheckedChange(newValue)
-                },
-            )
-            .padding(vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(end = 12.dp),
-        ) {
+    val colors = MaterialTheme.colorScheme
+    ListItem(
+        headlineContent = {
             Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (enabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                },
-            )
-            Spacer(Modifier.height(1.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (enabled) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                },
-                maxLines = 2,
+                title,
+                color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.5f),
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        ExpressiveSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
-    }
+        },
+        supportingContent = {
+            Text(
+                subtitle,
+                color = if (enabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.5f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        leadingContent = {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (enabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.4f),
+            )
+        },
+        trailingContent = {
+            ExpressiveSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.toggleable(
+            value = checked,
+            enabled = enabled,
+            role = Role.Switch,
+            onValueChange = { next ->
+                haptics(if (next) AppHaptic.ToggleOn else AppHaptic.ToggleOff)
+                onCheckedChange(next)
+            },
+        ),
+    )
 }

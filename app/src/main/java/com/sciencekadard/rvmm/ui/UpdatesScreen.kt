@@ -165,7 +165,7 @@ private fun PackageCard(
                     color = colors.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = { expanded = !expanded }) {
+            ExpressiveIconButton(onClick = { expanded = !expanded }) {
                 Icon(Icons.Outlined.ExpandMore,
                     if (expanded) "Hide sources" else "Compare sources",
                     modifier = Modifier.rotate(chevron))

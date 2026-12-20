@@ -1,6 +1,7 @@
 package com.sciencekadard.rvmm.data
 
 import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.InetAddress
@@ -15,6 +16,8 @@ object DohDns : Dns {
 
     private const val ENDPOINT = "https://1.1.1.1/dns-query"
     private const val CACHE_MS = 5 * 60 * 1000L
+    private const val MAX_CACHE_ENTRIES = 64
+    private val endpointUrl = ENDPOINT.toHttpUrl()
 
     private class Entry(val expiresAt: Long, val addresses: List<InetAddress>)
 
@@ -46,14 +49,24 @@ object DohDns : Dns {
         val now = System.currentTimeMillis()
         cache[key]?.let { if (it.expiresAt > now) return it.addresses }
         val result = query(key, "A") + query(key, "AAAA")
-        if (result.isNotEmpty()) cache[key] = Entry(now + CACHE_MS, result)
+        if (result.isNotEmpty()) {
+            if (cache.size >= MAX_CACHE_ENTRIES) {
+                cache.entries.removeIf { it.value.expiresAt <= now }
+                if (cache.size >= MAX_CACHE_ENTRIES) cache.clear()
+            }
+            cache[key] = Entry(now + CACHE_MS, result)
+        }
         return result
     }
 
     private fun query(hostname: String, type: String): List<InetAddress> {
         return try {
+            val url = endpointUrl.newBuilder()
+                .addQueryParameter("name", hostname)
+                .addQueryParameter("type", type)
+                .build()
             val request = Request.Builder()
-                .url("$ENDPOINT?name=$hostname&type=$type")
+                .url(url)
                 .header("Accept", "application/dns-json")
                 .header("User-Agent", "RVMM-Manager")
                 .build()

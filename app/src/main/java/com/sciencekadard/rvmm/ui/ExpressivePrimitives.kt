@@ -30,7 +30,7 @@ import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonElevation
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -51,9 +51,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -522,7 +524,7 @@ fun ExpressiveProgressBar(
 fun expressiveTopBarColors(): TopAppBarColors =
     TopAppBarDefaults.topAppBarColors(
         containerColor = Color.Transparent,
-        scrolledContainerColor = Color.Transparent,
+        scrolledContainerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
     )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -535,7 +537,7 @@ fun ExpressiveCollapsingTopBar(
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    CenterAlignedTopAppBar(
+    TopAppBar(
         title = {
             Text(
                 text = title,
@@ -552,13 +554,32 @@ fun ExpressiveCollapsingTopBar(
     )
 }
 
+@Composable
+fun ExpressiveDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        shape = MaterialTheme.shapes.large,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 4.dp,
+        shadowElevation = 6.dp,
+        modifier = modifier,
+        content = content,
+    )
+}
+
 data class PredictiveBackState(
     val progress: Float = 0f,
     val direction: Float = 1f,
     val touchY: Float? = null,
     val exitProgress: Float = 0f,
 ) {
-    val active: Boolean get() = progress > 0.001f || exitProgress > 0.001f
+    val active: Boolean get() = progress > 0.001f
 }
 
 @Composable
@@ -568,49 +589,34 @@ fun rememberPredictiveBackState(
 ): PredictiveBackState {
     val expressiveMotion = LocalExpressiveMotionEnabled.current
     val preview = remember { Animatable(0f) }
-    val exit = remember { Animatable(0f) }
     var direction by remember { mutableStateOf(1f) }
-    var touchY by remember { mutableStateOf<Float?>(null) }
+    androidx.compose.runtime.LaunchedEffect(enabled) {
+        if (enabled && preview.value > 0f) {
+            preview.snapTo(0f)
+        }
+    }
     PredictiveBackHandler(enabled = enabled) { progress ->
         try {
-            exit.snapTo(0f)
             progress.collect { event ->
                 direction = if (event.swipeEdge == 1) -1f else 1f
-                touchY = event.touchY
                 preview.snapTo(event.progress)
             }
-            if (expressiveMotion) {
-                exit.animateTo(
-                    1f,
-                    animationSpec = spring(
-                        stiffness = Spring.StiffnessMediumLow,
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                    ),
-                )
-            }
             onBack()
-            preview.snapTo(0f)
-            exit.snapTo(0f)
-            touchY = null
         } catch (e: CancellationException) {
-            exit.snapTo(0f)
             preview.animateTo(
                 0f,
                 animationSpec = if (expressiveMotion) {
-                    spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.55f)
+                    RVMMMotion.fastSpatialSpec()
                 } else {
                     RVMMMotion.calmFadeSpec()
                 },
             )
-            touchY = null
             throw e
         }
     }
     return PredictiveBackState(
         progress = preview.value,
         direction = direction,
-        touchY = touchY,
-        exitProgress = exit.value,
     )
 }
 
@@ -623,62 +629,24 @@ fun rememberPredictiveBackPreview(
 fun Modifier.predictiveBackSurface(
     pull: Float,
     direction: Float = 1f,
-    touchY: Float? = null,
-    exitProgress: Float = 0f,
-    borderColor: Color = Color.Unspecified,
+    @Suppress("UNUSED_PARAMETER") touchY: Float? = null,
+    @Suppress("UNUSED_PARAMETER") exitProgress: Float = 0f,
+    @Suppress("UNUSED_PARAMETER") borderColor: Color = Color.Unspecified,
 ): Modifier {
-    if (pull <= 0.001f && exitProgress <= 0.001f) return this
-    val clamped = pull.coerceIn(0f, 1f)
-    val exiting = exitProgress.coerceIn(0f, 1f)
-    val eased = 1f - (1f - clamped) * (1f - clamped)
-    val cardShape = RoundedCornerShape(36.dp * eased)
-    val borderMod = if (borderColor != Color.Unspecified) {
-        Modifier.border(
-            width = 1.dp,
-            color = borderColor.copy(alpha = 0.65f * eased * (1f - exiting)),
-            shape = cardShape,
-        )
-    } else {
-        Modifier
+    if (pull <= 0.001f) return this
+    val p = pull.coerceIn(0f, 1f)
+    return this.graphicsLayer {
+        val scale = 1f - 0.06f * p
+        translationX = direction * p * size.width * 0.14f
+        scaleX = scale
+        scaleY = scale
+        shape = RoundedCornerShape(28.dp * p)
+        clip = true
     }
-    return this
-        .graphicsLayer {
-            val baseScale = 1f - 0.16f * eased
-            val scale = baseScale - 0.06f * exiting
-            val maxShiftY = 36.dp.toPx()
-            val normalizedY = if (touchY != null && size.height > 0f) {
-                (((touchY / size.height) - 0.5f) * 2f).coerceIn(-1f, 1f)
-            } else {
-                0f
-            }
-            val dragX = direction * eased * size.width * 0.22f
-            val exitX = direction * exiting * size.width * 0.85f
-            translationX = dragX + exitX
-            translationY = normalizedY * maxShiftY * eased * (1f - exiting * 0.35f)
-            scaleX = scale
-            scaleY = scale
-            alpha = 1f - exiting
-            shape = cardShape
-            clip = true
-            shadowElevation = (20.dp * eased * (1f - exiting)).toPx()
-        }
-        .then(borderMod)
 }
 
 fun Modifier.predictiveBackUnderlay(
-    pull: Float,
-    direction: Float = 1f,
-    exitProgress: Float = 0f,
-): Modifier {
-    if (pull <= 0.001f && exitProgress <= 0.001f) return this
-    val clamped = pull.coerceIn(0f, 1f)
-    val exiting = exitProgress.coerceIn(0f, 1f)
-    val eased = 1f - (1f - clamped) * (1f - clamped)
-    val settle = (eased + (1f - eased) * exiting).coerceIn(0f, 1f)
-    return this.graphicsLayer {
-        val scale = 0.92f + 0.08f * settle
-        scaleX = scale
-        scaleY = scale
-        translationX = -direction * (1f - settle) * size.width * 0.12f
-    }
-}
+    @Suppress("UNUSED_PARAMETER") pull: Float,
+    @Suppress("UNUSED_PARAMETER") direction: Float = 1f,
+    @Suppress("UNUSED_PARAMETER") exitProgress: Float = 0f,
+): Modifier = this

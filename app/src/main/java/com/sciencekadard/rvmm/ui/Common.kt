@@ -251,7 +251,7 @@ fun ErrorBanner(message: String, onRetry: (() -> Unit)? = null) {
                 modifier = Modifier.weight(1f),
             )
             if (onRetry != null) {
-                TextButton(onClick = onRetry) {
+                ExpressiveTextButton(onClick = onRetry) {
                     Text("Retry", color = MaterialTheme.colorScheme.onErrorContainer)
                 }
             }

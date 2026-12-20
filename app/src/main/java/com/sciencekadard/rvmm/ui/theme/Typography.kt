@@ -11,13 +11,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.sciencekadard.rvmm.R
 
-val IosevkaMono = FontFamily(
-    Font(resId = R.font.iosevka_nerd_mono_regular, weight = FontWeight.Normal),
-    Font(resId = R.font.iosevka_nerd_mono_regular, weight = FontWeight.Medium),
-    Font(resId = R.font.iosevka_nerd_mono_semibold, weight = FontWeight.SemiBold),
-    Font(resId = R.font.iosevka_nerd_mono_semibold, weight = FontWeight.Bold),
-)
-
 internal val BodyFlex = FontFamily(
     Font(
         resId = R.font.google_sans_flex,
@@ -71,8 +64,8 @@ private fun TextStyle.heading() = copy(fontFamily = HeadingFlex)
 
 val TopBarTitleStyle = TextStyle(
     fontFamily = HeadingFlex,
-    fontWeight = FontWeight.Black,
-    fontSize = 28.sp,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 22.sp,
     lineHeight = 28.sp,
 )
 

@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,6 +28,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sciencekadard.rvmm.data.*
+import com.sciencekadard.rvmm.ui.theme.AppHaptic
+import com.sciencekadard.rvmm.ui.theme.rememberAppHaptics
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,12 +45,14 @@ fun AppsScreen(
     onRefreshMicroG: () -> Unit,
     onOpenMicroG: () -> Unit,
     onCancelDownload: (String) -> Unit,
+    onDeleteDownload: (String) -> Unit = {},
 ) {
     val sourcesKey = state.enabledRepos.joinToString("|")
     var query by rememberSaveable(sourcesKey) { mutableStateOf("") }
     var filter by rememberSaveable(sourcesKey) { mutableStateOf("All") }
     val list = rememberLazyListState()
     val focusManager = LocalFocusManager.current
+    val haptics = rememberAppHaptics()
     val groups = remember(state.apps) { groupApps(state.apps) }
     val matches = remember(groups, query) {
         val term = query.trim()
@@ -97,14 +102,14 @@ fun AppsScreen(
             ExpressiveCollapsingTopBar(
                 title = "Builds",
                 scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    ManagerLogo(Modifier.padding(start = 12.dp).size(28.dp))
-                },
                 actions = {
                     val on = state.enabledRepos.size
                     val total = state.repos.size
                     Surface(
-                        onClick = onOpenRepos,
+                        onClick = {
+                            haptics(AppHaptic.Select)
+                            onOpenRepos()
+                        },
                         color = colors.secondaryContainer,
                         shape = CircleShape,
                         modifier = Modifier.padding(end = 12.dp),
@@ -157,7 +162,10 @@ fun AppsScreen(
                     placeholder = { Text("Search apps or packages") },
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = {
-                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                        if (query.isNotEmpty()) ExpressiveIconButton(
+                            onClick = { query = "" },
+                            haptic = AppHaptic.Tick,
+                        ) {
                             Icon(Icons.Outlined.Close, "Clear search")
                         }
                     },
@@ -200,7 +208,7 @@ fun AppsScreen(
             items(installedGroups, key = { "app-${it.key}" }) { group ->
                 Box(Modifier.animateItem()) {
                     BuildCard(group.members.first(), state, onOpenApp, onInstallSuggested, onCancelDownload,
-                        onInstallKind = onInstallKind, related = group.members, onLaunchApp = onLaunchApp)
+                        onInstallKind = onInstallKind, related = group.members, onLaunchApp = onLaunchApp, onDeleteDownload = onDeleteDownload)
                 }
             }
         }
@@ -210,7 +218,7 @@ fun AppsScreen(
                 QuietCard {
                     Text("No patched apps found", style = type.titleSmall)
                     Text("Check the release files or turn on another repository", style = type.bodySmall)
-                    TextButton(onClick = onOpenRepos) { Text("Open repositories") }
+                    ExpressiveTextButton(onClick = onOpenRepos) { Text("Open repositories") }
                 }
             }
             filtered.isEmpty() -> item {
@@ -219,11 +227,14 @@ fun AppsScreen(
                         if (activeFilter == "Updates" && query.isBlank()) "No updates available" else "No matching apps",
                         style = type.titleSmall,
                     )
-                    TextButton(onClick = {
-                        query = ""
-                        filter = "All"
-                        focusManager.clearFocus()
-                    }) {
+                    ExpressiveTextButton(
+                        onClick = {
+                            query = ""
+                            filter = "All"
+                            focusManager.clearFocus()
+                        },
+                        haptic = AppHaptic.Select,
+                    ) {
                         Text(if (query.isBlank()) "Show all apps" else "Clear search and filters")
                     }
                 }
@@ -296,6 +307,7 @@ fun BuildCard(
     onInstallKind: ((AppInfo, AssetKind) -> Unit)? = null,
     related: List<AppInfo> = emptyList(),
     onLaunchApp: ((AppInfo) -> Unit)? = null,
+    onDeleteDownload: (String) -> Unit = {},
 ) {
     val members = related.ifEmpty { listOf(app) }
     val installedMembers = members.filter { ReleaseParser.installedVersion(it, state.installed) != null }
@@ -330,14 +342,24 @@ fun BuildCard(
     val labels = members.map { buildLabel(it) }.distinct()
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    QuietCard(onClick = { onOpen(activeApp) }, padding = 14.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val haptics = rememberAppHaptics()
+    QuietCard(
+        onClick = {
+            haptics(AppHaptic.ImpactLight)
+            onOpen(activeApp)
+        },
+        padding = 14.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             AppIcon(
                 activeApp.appId,
                 40.dp,
                 icon = state.icons[activeApp.appId] ?: members.firstNotNullOfOrNull { state.icons[it.appId] },
             )
-            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -363,6 +385,26 @@ fun BuildCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Column(horizontalAlignment = Alignment.End) {
+                when {
+                    update && current != null -> VersionChange(current, activeApp.version)
+                    current != null -> Text(
+                        "v$current",
+                        style = type.labelMedium,
+                        color = colors.secondary,
+                        maxLines = 1,
+                    )
+                    else -> Text(
+                        "v${activeApp.version}",
+                        style = type.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                if (current != null && !update) {
+                    Text("Installed", style = type.labelSmall, color = colors.secondary, maxLines = 1)
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         val updateGroup = state.updateForPackage(state.installed[activeApp.appId]?.packageName)
@@ -376,22 +418,6 @@ fun BuildCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f)) {
-                when {
-                    update && current != null -> VersionChange(current, activeApp.version)
-                    current != null -> Text(
-                        "Installed · v$current",
-                        style = type.labelMedium,
-                        color = colors.secondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    else -> Text(
-                        "v${activeApp.version} · Not installed",
-                        style = type.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
                 if (suggestion != null) {
                     Text(
                         "${suggestion.kind.label} · ${shortArch(suggestion.arch)} · ${formatBytes(suggestion.asset.sizeBytes)}",
@@ -436,13 +462,14 @@ fun BuildCard(
                                     onTrailingClick = { menuOpen = !menuOpen },
                                     trailingContentDescription = "More actions",
                                 )
-                                DropdownMenu(
+                                ExpressiveDropdownMenu(
                                     expanded = menuOpen,
                                     onDismissRequest = { menuOpen = false },
                                 ) {
                                     if (canLaunch) {
                                         DropdownMenuItem(
                                             text = { Text("Open app") },
+                                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null) },
                                             onClick = {
                                                 menuOpen = false
                                                 onLaunchApp?.invoke(activeApp)
@@ -452,6 +479,12 @@ fun BuildCard(
                                     if (alternate) {
                                         DropdownMenuItem(
                                             text = { Text(if (other == AssetKind.MODULE) "Open module" else "Install APK") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    if (other == AssetKind.MODULE) Icons.Outlined.Extension else Icons.Outlined.Download,
+                                                    null,
+                                                )
+                                            },
                                             onClick = {
                                                 menuOpen = false
                                                 onInstallKind?.invoke(activeApp, other)
@@ -460,6 +493,7 @@ fun BuildCard(
                                     }
                                     DropdownMenuItem(
                                         text = { Text("View details") },
+                                        leadingIcon = { Icon(Icons.Outlined.Info, null) },
                                         onClick = {
                                             menuOpen = false
                                             onOpen(activeApp)
@@ -485,9 +519,40 @@ fun BuildCard(
             Text("Experimental update. It may be unstable.", style = type.bodySmall, color = colors.error)
         }
         if (blocked) {
-            Spacer(Modifier.height(4.dp))
-            Text("This build cannot update your app in place. Compare sources in Updates.",
-                style = type.bodySmall, color = colors.error)
+            val downloadedBlocked = suggestion?.asset?.takeIf { asset ->
+                (state.downloads[asset.key] as? DownloadState.Completed)?.file?.exists() == true
+            } ?: activeApp.variants.firstNotNullOfOrNull { v ->
+                v.asset.takeIf { (state.downloads[it.key] as? DownloadState.Completed)?.file?.exists() == true }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "This build cannot update your app in place. Compare sources in Updates.",
+                    style = type.bodySmall,
+                    color = colors.error,
+                    modifier = Modifier.weight(1f),
+                )
+                if (downloadedBlocked != null) {
+                    ExpressiveTextButton(
+                        onClick = { onDeleteDownload(downloadedBlocked.key) },
+                        haptic = AppHaptic.Warning,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            tint = colors.error,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Delete", color = colors.error, style = type.labelMedium)
+                    }
+                }
+            }
         }
         if (state.installing == activeApp.name) {
             Spacer(Modifier.height(6.dp))

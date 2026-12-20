@@ -57,15 +57,38 @@ class AppRepository(private val context: Context) {
         .followRedirects(true)
         .build()
 
+    private class ParsedReleasesEntry(
+        val rawJson: String,
+        val length: Int,
+        val hash: Int,
+        val releases: List<ReleaseInfo>,
+    ) {
+        fun matches(json: String): Boolean =
+            rawJson === json || (length == json.length && hash == json.hashCode() && rawJson == json)
+    }
+
+    private val parsedReleasesCache = ConcurrentHashMap<String, ParsedReleasesEntry>()
+
     private val downloadJobs = ConcurrentHashMap<String, Job>()
 
     private val _downloads = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
     val downloads: StateFlow<Map<String, DownloadState>> = _downloads.asStateFlow()
 
     fun cachedReleases(repo: String): List<ReleaseInfo> {
-        val json = settingsStore.cachedReleasesJson(repo) ?: return emptyList()
-        return runCatching { ReleaseParser.parseReleases(json) }.getOrElse { emptyList() }
+        val json = settingsStore.cachedReleasesJson(repo) ?: run {
+            parsedReleasesCache.remove(repo)
+            return emptyList()
+        }
+        parsedReleasesCache[repo]?.takeIf { it.matches(json) }?.let { return it.releases }
+        val parsed = runCatching { ReleaseParser.parseReleases(json) }.getOrElse { return emptyList() }
             .map { it.copy(repo = repo) }
+        parsedReleasesCache[repo] = ParsedReleasesEntry(json, json.length, json.hashCode(), parsed)
+        return parsed
+    }
+
+    fun clearReleaseCache(repo: String) {
+        parsedReleasesCache.remove(repo)
+        settingsStore.clearReleaseCache(repo)
     }
 
     suspend fun fetchReleases(repo: String, force: Boolean): Result<List<ReleaseInfo>> =
@@ -79,16 +102,21 @@ class AppRepository(private val context: Context) {
             fetched.fold(
                 onSuccess = { result ->
                     if (result.notModified) {
-                        val cached = runCatching {
-                            ReleaseParser.parseReleases(settingsStore.cachedReleasesJson(repo) ?: "[]")
-                        }.getOrElse { emptyList() }.map { it.copy(repo = repo) }
+                        val cached = cachedReleases(repo)
                         settingsStore.setLastChecked(repo, System.currentTimeMillis())
                         Result.success(cached)
                     } else {
+                        val tagged = result.releases.map { it.copy(repo = repo) }
                         settingsStore.setCachedReleasesJson(repo, result.rawJson)
+                        parsedReleasesCache[repo] = ParsedReleasesEntry(
+                            result.rawJson,
+                            result.rawJson.length,
+                            result.rawJson.hashCode(),
+                            tagged,
+                        )
                         settingsStore.setEtag(repo, result.etag)
                         settingsStore.setLastChecked(repo, System.currentTimeMillis())
-                        Result.success(result.releases.map { it.copy(repo = repo) })
+                        Result.success(tagged)
                     }
                 },
                 onFailure = { error -> Result.failure(error) },

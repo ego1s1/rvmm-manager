@@ -24,6 +24,8 @@ enum class AppHaptic {
     PrimaryAction,
     Reject,
     LongPress,
+    ImpactLight,
+    ClockTick,
 }
 
 fun AppHaptic.type(): HapticFeedbackType = when (this) {
@@ -38,6 +40,8 @@ fun AppHaptic.type(): HapticFeedbackType = when (this) {
     AppHaptic.PrimaryAction -> HapticFeedbackType.Confirm
     AppHaptic.Reject -> HapticFeedbackType.Reject
     AppHaptic.LongPress -> HapticFeedbackType.LongPress
+    AppHaptic.ImpactLight -> HapticFeedbackType.TextHandleMove
+    AppHaptic.ClockTick -> HapticFeedbackType.SegmentTick
 }
 
 fun HapticFeedback.perform(event: AppHaptic) {
@@ -92,5 +96,7 @@ private fun AppHaptic.playWith(presets: PresetsWrapper) {
         AppHaptic.PrimaryAction -> presets.systemImpactMedium()
         AppHaptic.Reject -> presets.systemNotificationError()
         AppHaptic.LongPress -> presets.systemLongPress()
+        AppHaptic.ImpactLight -> presets.systemImpactLight()
+        AppHaptic.ClockTick -> presets.systemClockTick()
     }
 }

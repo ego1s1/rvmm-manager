@@ -25,9 +25,20 @@ class GitHubApi {
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(false)
         .build()
 
+    private fun isValidRepoSlug(repo: String): Boolean {
+        val parts = repo.split("/")
+        if (parts.size != 2) return false
+        val segment = Regex("^[A-Za-z0-9_.-]+$")
+        return parts.all { it.isNotEmpty() && it != "." && it != ".." && segment.matches(it) }
+    }
+
     suspend fun fetch(repo: String, etag: String?): Result<FetchResult> = withContext(Dispatchers.IO) {
+        if (!isValidRepoSlug(repo)) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid repository name."))
+        }
         try {
             val url = "https://api.github.com/repos/$repo/releases?per_page=30"
             val builder = Request.Builder()
@@ -109,6 +120,9 @@ class GitHubApi {
     }
 
     suspend fun fetchMicroG(repo: String): Result<MicroGFetch> = withContext(Dispatchers.IO) {
+        if (!isValidRepoSlug(repo)) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid repository name."))
+        }
         try {
             val url = "https://api.github.com/repos/$repo/releases?per_page=10"
             val request = Request.Builder()

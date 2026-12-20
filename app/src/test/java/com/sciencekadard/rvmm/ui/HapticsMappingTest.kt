@@ -20,5 +20,7 @@ class HapticsMappingTest {
         assertEquals(HapticFeedbackType.Reject, AppHaptic.Warning.type())
         assertEquals(HapticFeedbackType.Reject, AppHaptic.Reject.type())
         assertEquals(HapticFeedbackType.LongPress, AppHaptic.LongPress.type())
+        assertEquals(HapticFeedbackType.TextHandleMove, AppHaptic.ImpactLight.type())
+        assertEquals(HapticFeedbackType.SegmentTick, AppHaptic.ClockTick.type())
     }
 }

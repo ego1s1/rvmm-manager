@@ -147,26 +147,47 @@ class SettingsStore(context: Context) {
         }
     }
 
+    private fun releaseCacheKey(repo: String): String = "${releaseCacheDir.absolutePath}::$repo"
+
     fun cachedReleasesJson(repo: String): String? = synchronized(cacheLock) {
+        val key = releaseCacheKey(repo)
+        releaseJsonCache[key]?.let { return@synchronized it.value }
         val file = releaseCacheFile(repo)
         if (file.isFile) {
-            return@synchronized runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+            val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+            if (text != null && text.length <= MAX_CACHED_JSON_CHARS) {
+                releaseJsonCache[key] = CachedJson(text)
+            }
+            return@synchronized text
         }
         val legacyKey = repoKey(KEY_CACHE, repo)
-        val legacy = prefs.getString(legacyKey, null) ?: return@synchronized null
+        val legacy = prefs.getString(legacyKey, null)
+        if (legacy == null) {
+            releaseJsonCache[key] = CachedJson(null)
+            return@synchronized null
+        }
         if (writeReleaseCacheFile(file, legacy)) {
             prefs.edit().remove(legacyKey).apply()
+        }
+        if (legacy.length <= MAX_CACHED_JSON_CHARS) {
+            releaseJsonCache[key] = CachedJson(legacy)
         }
         legacy
     }
 
     fun setCachedReleasesJson(repo: String, value: String?) = synchronized(cacheLock) {
+        val key = releaseCacheKey(repo)
         val file = releaseCacheFile(repo)
         val legacyKey = repoKey(KEY_CACHE, repo)
         if (value == null) {
             file.delete()
+            releaseJsonCache[key] = CachedJson(null)
         } else {
-            writeReleaseCacheFile(file, value)
+            if (writeReleaseCacheFile(file, value) && value.length <= MAX_CACHED_JSON_CHARS) {
+                releaseJsonCache[key] = CachedJson(value)
+            } else {
+                releaseJsonCache.remove(key)
+            }
         }
         if (prefs.contains(legacyKey)) {
             prefs.edit().remove(legacyKey).apply()
@@ -198,6 +219,7 @@ class SettingsStore(context: Context) {
     }
 
     fun clearReleaseCache(repo: String) = synchronized(cacheLock) {
+        releaseJsonCache.remove(releaseCacheKey(repo))
         releaseCacheFile(repo).delete()
         prefs.edit()
             .remove(repoKey(KEY_CACHE, repo))
@@ -206,8 +228,16 @@ class SettingsStore(context: Context) {
             .apply()
     }
 
+    private class CachedJson(val value: String?)
+
     companion object {
         private val cacheLock = Any()
+        private const val MAX_CACHE_ENTRIES = 16
+        private const val MAX_CACHED_JSON_CHARS = 2 * 1024 * 1024
+        private val releaseJsonCache = object : LinkedHashMap<String, CachedJson>(MAX_CACHE_ENTRIES, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedJson>?): Boolean =
+                size > MAX_CACHE_ENTRIES
+        }
         private val HEX_CHARS = "0123456789abcdef".toCharArray()
         const val DEFAULT_REPO = "j-hc/revanced-magisk-module"
         private const val OWN_REPO = "sciencekadard-bit/revanced-magisk-module"

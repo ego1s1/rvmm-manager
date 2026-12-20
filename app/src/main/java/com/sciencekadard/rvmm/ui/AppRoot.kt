@@ -339,6 +339,7 @@ fun AppRoot(viewModel: AppViewModel) {
                                             onRefreshMicroG = viewModel::refreshMicroG,
                                             onOpenMicroG = viewModel::openMicroG,
                                             onCancelDownload = viewModel::cancelDownload,
+                                            onDeleteDownload = viewModel::deleteDownloadedAsset,
                                         )
                                         "updates" -> UpdatesScreen(
                                             state = state,
@@ -447,29 +448,84 @@ fun AppRoot(viewModel: AppViewModel) {
                             )
                         }
 
-                        if (showRepos) {
-                            Box(Modifier.widthIn(max = 800.dp).fillMaxSize()) {
-                                ReposScreen(
-                                    state = state,
-                                    onBack = { showRepos = false },
-                                    onToggle = viewModel::toggleRepo,
-                                    onAdd = { raw ->
-                                        val error = viewModel.addRepo(raw)
-                                        if (error == null) showRepos = false
-                                        error
-                                    },
-                                    onRemove = { repo -> viewModel.removeRepo(repo) },
-                                    backState = reposBackState,
-                                )
-                            }
-                        } else if (selectedApp != null) {
-                            Box(Modifier.widthIn(max = 800.dp).fillMaxSize()) {
+                        val pageEnter = if (expressiveMotion) {
+                            slideInHorizontally(
+                                animationSpec = androidx.compose.animation.core.tween(
+                                    durationMillis = 240,
+                                    easing = RVMMMotion.EmphasizedDecelerate,
+                                ),
+                                initialOffsetX = { it / 10 },
+                            ) + fadeIn(
+                                animationSpec = androidx.compose.animation.core.tween(
+                                    durationMillis = 200,
+                                    easing = RVMMMotion.EmphasizedDecelerate,
+                                ),
+                            )
+                        } else {
+                            fadeIn(RVMMMotion.calmFadeSpec())
+                        }
+                        val pageExit = if (expressiveMotion) {
+                            slideOutHorizontally(
+                                animationSpec = androidx.compose.animation.core.tween(
+                                    durationMillis = 200,
+                                    easing = RVMMMotion.EmphasizedAccelerate,
+                                ),
+                                targetOffsetX = { it / 8 },
+                            ) + fadeOut(
+                                animationSpec = androidx.compose.animation.core.tween(
+                                    durationMillis = 150,
+                                    easing = RVMMMotion.EmphasizedAccelerate,
+                                ),
+                            )
+                        } else {
+                            fadeOut(RVMMMotion.calmFadeSpec())
+                        }
+
+                        var lastSelectedApp by remember { mutableStateOf(selectedApp) }
+                        var lastSiblings by remember { mutableStateOf(detailSiblings) }
+                        var lastChoice by remember { mutableStateOf(choice) }
+                        if (selectedApp != null) {
+                            lastSelectedApp = selectedApp
+                            lastSiblings = detailSiblings
+                            lastChoice = choice
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showRepos,
+                            enter = pageEnter,
+                            exit = pageExit,
+                            modifier = Modifier.widthIn(max = 800.dp).fillMaxSize(),
+                        ) {
+                            ReposScreen(
+                                state = state,
+                                onBack = { showRepos = false },
+                                onToggle = viewModel::toggleRepo,
+                                onAdd = { raw ->
+                                    val error = viewModel.addRepo(raw)
+                                    if (error == null) showRepos = false
+                                    error
+                                },
+                                onRemove = { repo -> viewModel.removeRepo(repo) },
+                                backState = reposBackState,
+                            )
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !showRepos && selectedApp != null,
+                            enter = pageEnter,
+                            exit = pageExit,
+                            modifier = Modifier.widthIn(max = 800.dp).fillMaxSize(),
+                        ) {
+                            val appToShow = selectedApp ?: lastSelectedApp
+                            if (appToShow != null) {
+                                val activeChoice = if (selectedApp != null) choice else lastChoice
+                                val activeSiblings = if (selectedApp != null) detailSiblings else lastSiblings
                                 AppDetailScreen(
-                                    app = selectedApp,
-                                    siblings = detailSiblings,
-                                    state = if (choice == null) state else state.copy(
-                                        releases = remember(choice.repo, choice.app.releaseTag) {
-                                            viewModel.sourceReleases(choice.repo)
+                                    app = appToShow,
+                                    siblings = activeSiblings,
+                                    state = if (activeChoice == null) state else state.copy(
+                                        releases = remember(activeChoice.repo, activeChoice.app.releaseTag) {
+                                            viewModel.sourceReleases(activeChoice.repo)
                                         },
                                     ),
                                     onBack = {

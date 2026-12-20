@@ -140,11 +140,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
+    private data class CachedSourcesSnapshot(
+        val repos: List<String>,
+        val enabled: List<String>,
+        val disabled: Set<String>,
+        val active: List<ReleaseInfo>,
+        val assets: List<AssetInfo>,
+        val sourceApps: Map<String, List<AppInfo>>,
+        val mainIds: Set<String>,
+        val apps: List<AppInfo>,
+        val lastChecked: Long,
+    )
+
     private var historyAssets = emptyList<AssetInfo>()
     private var identical = emptyMap<InstalledApp, List<String>>()
-    private var identifyJob: kotlinx.coroutines.Job? = null
+    private var identifyJob: Job? = null
+    private var loadJob: Job? = null
     private var sourceApps = emptyMap<String, List<AppInfo>>()
-    private var refreshJob: kotlinx.coroutines.Job? = null
+    private var refreshJob: Job? = null
     private var afterPermission: (() -> Unit)? = null
     private val waitingApks = ArrayDeque<Pair<PendingAction, File>>()
     private var activeApk: PendingAction? = null
@@ -177,28 +190,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadCachedSources() {
-        val repos = store.repos()
-        val enabled = store.enabledRepos()
-        val disabled = store.disabledRepos()
-        val releases = repos.associateWith(repository::cachedReleases)
-        val active = mergedReleases(releases, enabled)
-        indexAssets(releases, enabled)
-        sourceApps = releases.mapValues { UpdateCatalog.apps(it.value, device) }
-        val mainIds = mainAppIds(sourceApps)
-        val apps = ReleaseParser.priorityApps(ReleaseParser.mergeApps(sourceApps, enabled), mainIds)
-        _state.update {
-            it.copy(
-                repos = repos,
-                mainAppIds = mainIds,
-                enabledRepos = enabled,
-                disabledRepos = disabled,
-                releases = active,
-                apps = apps,
-                loading = active.isEmpty() && apps.isEmpty(),
-                lastChecked = enabled.maxOfOrNull { repo -> store.lastChecked(repo) } ?: 0L,
-            )
+        loadJob?.cancel()
+        val currentDevice = device
+        loadJob = viewModelScope.launch {
+            val snapshot = withContext(Dispatchers.IO) {
+                val repos = store.repos()
+                val enabled = store.enabledRepos()
+                val disabled = store.disabledRepos()
+                val releases = repos.associateWith(repository::cachedReleases)
+                val active = mergedReleases(releases, enabled)
+                val assets = collectHistoryAssets(releases, enabled)
+                val builds = releases.mapValues { UpdateCatalog.apps(it.value, currentDevice) }
+                val mainIds = mainAppIds(builds)
+                val apps = ReleaseParser.priorityApps(ReleaseParser.mergeApps(builds, enabled), mainIds)
+                val lastChecked = enabled.maxOfOrNull { repo -> store.lastChecked(repo) } ?: 0L
+                CachedSourcesSnapshot(
+                    repos = repos,
+                    enabled = enabled,
+                    disabled = disabled,
+                    active = active,
+                    assets = assets,
+                    sourceApps = builds,
+                    mainIds = mainIds,
+                    apps = apps,
+                    lastChecked = lastChecked,
+                )
+            }
+            historyAssets = snapshot.assets
+            identical = emptyMap()
+            sourceApps = snapshot.sourceApps
+            _state.update {
+                it.copy(
+                    repos = snapshot.repos,
+                    mainAppIds = snapshot.mainIds,
+                    enabledRepos = snapshot.enabled,
+                    disabledRepos = snapshot.disabled,
+                    releases = snapshot.active,
+                    apps = snapshot.apps,
+                    loading = snapshot.active.isEmpty() && snapshot.apps.isEmpty(),
+                    lastChecked = snapshot.lastChecked,
+                )
+            }
+            refreshInstalled()
         }
-        refreshInstalled()
     }
 
     private fun mergedReleases(releases: Map<String, List<ReleaseInfo>>, enabled: List<String>): List<ReleaseInfo> =
@@ -213,29 +247,45 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun refresh(force: Boolean = true) {
         if (refreshJob?.isActive == true) return
         val repos = _state.value.repos
+        val currentDevice = device
         refreshJob = viewModelScope.launch {
             _state.update {
                 it.copy(refreshing = true, loading = it.releases.isEmpty() && it.apps.isEmpty(), error = null)
             }
             val results = repository.fetchAll(repos, force)
-            val releases = results.mapValues { (source, result) ->
-                result.getOrNull() ?: repository.cachedReleases(source)
-            }
-            val builds = withContext(Dispatchers.Default) {
-                releases.mapValues { UpdateCatalog.apps(it.value, device) }
+            val snapshot = withContext(Dispatchers.Default) {
+                val releases = results.mapValues { (source, result) ->
+                    result.getOrNull() ?: repository.cachedReleases(source)
+                }
+                val builds = releases.mapValues { UpdateCatalog.apps(it.value, currentDevice) }
+                val enabled = store.enabledRepos()
+                val disabled = store.disabledRepos()
+                val active = mergedReleases(releases, enabled)
+                val mainIds = mainAppIds(builds)
+                val apps = ReleaseParser.priorityApps(ReleaseParser.mergeApps(builds, enabled), mainIds)
+                val assets = collectHistoryAssets(releases, enabled)
+                val lastChecked = enabled.maxOfOrNull { source -> store.lastChecked(source) } ?: 0L
+                CachedSourcesSnapshot(
+                    repos = repos,
+                    enabled = enabled,
+                    disabled = disabled,
+                    active = active,
+                    assets = assets,
+                    sourceApps = builds,
+                    mainIds = mainIds,
+                    apps = apps,
+                    lastChecked = lastChecked,
+                )
             }
             if (_state.value.repos != repos) return@launch
-            val enabled = store.enabledRepos()
-            val disabled = store.disabledRepos()
-            val active = mergedReleases(releases, enabled)
-            val mainIds = mainAppIds(builds)
-            val apps = ReleaseParser.priorityApps(ReleaseParser.mergeApps(builds, enabled), mainIds)
-            indexAssets(releases, enabled)
-            sourceApps = builds
+            loadJob?.cancel()
+            historyAssets = snapshot.assets
+            identical = emptyMap()
+            sourceApps = snapshot.sourceApps
             results.forEach { (source, result) ->
                 result.getOrNull()?.firstOrNull { it.assets.isNotEmpty() }?.let { store.setLastNotifiedTag(source, it.tag) }
             }
-            val errors = enabled.mapNotNull { source ->
+            val errors = snapshot.enabled.mapNotNull { source ->
                 val result = results[source]
                 when {
                     result == null -> null
@@ -247,13 +297,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     loading = false, refreshing = false,
                     error = errors.joinToString(" ").takeIf { message -> message.isNotBlank() },
-                    unavailableSources = enabled.filter { source -> results[source]?.isFailure == true },
-                    enabledRepos = enabled,
-                    disabledRepos = disabled,
-                    mainAppIds = mainIds,
-                    releases = active,
-                    apps = apps,
-                    lastChecked = enabled.maxOfOrNull { source -> store.lastChecked(source) } ?: 0L,
+                    unavailableSources = snapshot.enabled.filter { source -> results[source]?.isFailure == true },
+                    enabledRepos = snapshot.enabled,
+                    disabledRepos = snapshot.disabled,
+                    mainAppIds = snapshot.mainIds,
+                    releases = snapshot.active,
+                    apps = snapshot.apps,
+                    lastChecked = snapshot.lastChecked,
                 )
             }
             scanJob?.cancel()
@@ -262,11 +312,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun indexAssets(releases: Map<String, List<ReleaseInfo>>, enabled: List<String>? = null) {
+    private fun collectHistoryAssets(releases: Map<String, List<ReleaseInfo>>, enabled: List<String>? = null): List<AssetInfo> {
         val list = if (enabled == null) releases.values.flatten() else enabled.flatMap { releases[it].orEmpty() }
-        historyAssets = list.flatMap { it.assets }
+        return list.flatMap { it.assets }
             .filter { it.kind == AssetKind.APK && it.digest.isNotBlank() }
-        identical = emptyMap()
     }
 
     private var rebuildJob: Job? = null
@@ -352,25 +401,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _state.update { it.copy(microg = it.microg.copy(loading = true, error = null)) }
             repository.fetchMicroG().fold(
                 onSuccess = { release ->
+                    val installedVersion = withContext(Dispatchers.IO) { MicroG.installedVersion(appContext) }
                     _state.update {
                         it.copy(
                             microg = it.microg.copy(
                                 loading = false,
                                 error = null,
                                 release = release,
-                                installedVersion = MicroG.installedVersion(appContext),
+                                installedVersion = installedVersion,
                             ),
                         )
                     }
                     maybeAutoUpdate()
                 },
                 onFailure = { error ->
+                    val installedVersion = withContext(Dispatchers.IO) { MicroG.installedVersion(appContext) }
                     _state.update {
                         it.copy(
                             microg = it.microg.copy(
                                 loading = false,
                                 error = error.message ?: "Could not load MicroG release",
-                                installedVersion = MicroG.installedVersion(appContext),
+                                installedVersion = installedVersion,
                             ),
                         )
                     }
@@ -449,8 +500,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return "$slug is already in the list"
         }
         val updated = repos + slug
+        val disabled = store.disabledRepos() - slug
+        val newEnabled = updated.filterNot { it in disabled }.ifEmpty { updated.take(1) }
         store.setRepos(updated)
-        store.setDisabledRepos(store.disabledRepos() - slug)
+        store.setDisabledRepos(disabled)
+        _state.update {
+            it.copy(
+                repos = updated,
+                enabledRepos = newEnabled,
+                disabledRepos = disabled,
+            )
+        }
         _messages.tryEmit("Added $slug")
         restartSources()
         return null
@@ -474,31 +534,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 disabledRepos = disabled,
             )
         }
-        viewModelScope.launch {
-            val releases = withContext(Dispatchers.IO) {
-                repos.associateWith(repository::cachedReleases)
-            }
-            val latestEnabled = store.enabledRepos()
-            val latestDisabled = store.disabledRepos()
-            val active = mergedReleases(releases, latestEnabled)
-            indexAssets(releases, latestEnabled)
-            sourceApps = releases.mapValues { UpdateCatalog.apps(it.value, device) }
-            val mainIds = mainAppIds(sourceApps)
-            val apps = ReleaseParser.priorityApps(ReleaseParser.mergeApps(sourceApps, latestEnabled), mainIds)
-            _state.update {
-                it.copy(
-                    repos = repos,
-                    mainAppIds = mainIds,
-                    enabledRepos = latestEnabled,
-                    disabledRepos = latestDisabled,
-                    releases = active,
-                    apps = apps,
-                    loading = active.isEmpty() && apps.isEmpty(),
-                    lastChecked = latestEnabled.maxOfOrNull { r -> store.lastChecked(r) } ?: 0L,
-                )
-            }
-            refreshInstalled()
-        }
+        loadCachedSources()
     }
 
     fun removeRepo(repo: String) {
@@ -512,6 +548,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         var disabled = store.disabledRepos() - repo
         if (updated.none { it !in disabled }) disabled = disabled - updated.first()
         store.setDisabledRepos(disabled)
+        val newEnabled = updated.filterNot { it in disabled }.ifEmpty { updated.take(1) }
+        _state.update {
+            it.copy(
+                repos = updated,
+                enabledRepos = newEnabled,
+                disabledRepos = disabled,
+            )
+        }
         loadCachedSources()
         _messages.tryEmit("Removed $repo")
     }
@@ -926,7 +970,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearCache() {
-        store.repos().forEach { repository.settingsStore.clearReleaseCache(it) }
+        loadJob?.cancel()
+        refreshJob?.cancel()
+        refreshJob = null
+        sourceApps = emptyMap()
+        historyAssets = emptyList()
+        identical = emptyMap()
         _state.update {
             it.copy(
                 releases = emptyList(),
@@ -939,8 +988,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 loading = true,
             )
         }
-        restartSources()
         _messages.tryEmit("Cache cleared")
+        loadJob = viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                store.repos().forEach { repository.clearReleaseCache(it) }
+            }
+            loadCachedSources()
+            refresh(force = true)
+        }
+    }
+
+    fun deleteDownloadedAsset(assetKey: String) {
+        pendingAuto.remove(assetKey)
+        repository.discardDownload(assetKey)
+        _messages.tryEmit("Deleted downloaded build")
     }
 
     fun deleteDownloads() {
@@ -952,5 +1013,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         activeUpdate = null
         _state.update { it.copy(downloads = emptyMap()) }
         _messages.tryEmit("Downloaded files deleted")
+    }
+
+    override fun onCleared() {
+        loadJob?.cancel()
+        refreshJob?.cancel()
+        rebuildJob?.cancel()
+        scanJob?.cancel()
+        identifyJob?.cancel()
+        afterPermission = null
+        waitingApks.clear()
+        updateQueue.clear()
+        pendingAuto.clear()
+        super.onCleared()
     }
 }

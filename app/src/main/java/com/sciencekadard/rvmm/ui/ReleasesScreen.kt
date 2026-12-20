@@ -25,10 +25,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.Surface
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalUriHandler
-import com.sciencekadard.rvmm.ui.theme.IosevkaMono
+import com.sciencekadard.rvmm.ui.theme.BodyFlex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sciencekadard.rvmm.ui.theme.LocalExpressiveMotionEnabled
@@ -143,26 +146,29 @@ private fun ReleaseCard(
         animationSpec = if (expressiveMotion) RVMMMotion.defaultSpatialSpec() else RVMMMotion.calmFadeSpec(),
         label = "releaseChevron",
     )
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val tabularMono = type.bodySmall.copy(fontFamily = BodyFlex, fontFeatureSettings = "tnum")
     QuietCard(padding = 14.dp) {
         Row(
             modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
                         text = release.tag,
                         modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = IosevkaMono),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = type.titleMedium.copy(fontFamily = BodyFlex, fontFeatureSettings = "tnum"),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (isLatest) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "Latest",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Tag("Latest", emphasized = true)
                     }
                 }
                 Spacer(Modifier.height(2.dp))
@@ -171,9 +177,9 @@ private fun ReleaseCard(
                         release.repo.takeIf { showSource && it.isNotBlank() },
                         formatDateTime(release.publishedAt),
                         "${release.assets.size} files",
-                    ).joinToString(" • "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ).joinToString(" · "),
+                    style = type.bodySmall,
+                    color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -181,7 +187,7 @@ private fun ReleaseCard(
             Icon(
                 imageVector = Icons.Rounded.ExpandMore,
                 contentDescription = if (expanded) "Collapse release" else "Expand release",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = colors.onSurfaceVariant,
                 modifier = Modifier.rotate(chevron),
             )
         }
@@ -191,81 +197,129 @@ private fun ReleaseCard(
             exit = RVMMMotion.accordionExit(expressiveMotion),
         ) {
             Column {
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-            if (release.notes.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    "Apps in this release",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                release.notes.forEach { note ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                if (release.notes.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Apps in this release",
+                        style = type.labelLarge,
+                        color = colors.primary,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(note.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                        Text(
-                            note.version,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = IosevkaMono),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
-            if (release.patches.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Patch bundles",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                release.patches.forEach { patch ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(patch.source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                patch.artifact,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (patch.changelogUrl != null) {
-                            TextButton(
-                                onClick = { runCatching { uriHandler.openUri(patch.changelogUrl) } },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            ) {
-                                Text("Changelog", style = MaterialTheme.typography.labelSmall)
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            release.notes.forEachIndexed { idx, note ->
+                                if (idx > 0) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        color = colors.outlineVariant.copy(alpha = 0.4f),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(note.name, style = type.bodyMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
+                                    Text(note.version, style = tabularMono, color = colors.onSurfaceVariant)
+                                }
                             }
                         }
                     }
                 }
-            }
-            if (release.cli.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                release.cli.forEach { cli ->
+                if (release.patches.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
                     Text(
-                        "CLI  $cli",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = IosevkaMono),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "Patch bundles",
+                        style = type.labelLarge,
+                        color = colors.primary,
                     )
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                            release.patches.forEachIndexed { idx, patch ->
+                                if (idx > 0) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        color = colors.outlineVariant.copy(alpha = 0.4f),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(patch.source, style = type.bodyMedium, color = colors.onSurface)
+                                        Text(
+                                            patch.artifact,
+                                            style = type.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (patch.changelogUrl != null) {
+                                        ExpressiveTextButton(
+                                            onClick = { runCatching { uriHandler.openUri(patch.changelogUrl) } },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        ) {
+                                            Text("Changelog", style = type.labelMedium)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-            }
-            Spacer(Modifier.height(10.dp))
-            ExpressiveOutlinedButton(
-                onClick = { runCatching { uriHandler.openUri(release.htmlUrl) } },
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Text("Open on GitHub")
-            }
+                if (release.cli.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = colors.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Terminal,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Column {
+                                release.cli.forEach { cli ->
+                                    Text(cli, style = tabularMono, color = colors.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    ExpressiveTonalButton(
+                        onClick = { runCatching { uriHandler.openUri(release.htmlUrl) } },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open on GitHub")
+                    }
+                }
             }
         }
     }

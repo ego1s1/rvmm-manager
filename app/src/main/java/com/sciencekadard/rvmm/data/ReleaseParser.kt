@@ -2,6 +2,7 @@ package com.sciencekadard.rvmm.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
 import java.time.OffsetDateTime
 
 object ReleaseParser {
@@ -13,7 +14,20 @@ object ReleaseParser {
     private val appLineRegex = Regex("""^([A-Za-z0-9][A-Za-z0-9 ._()+@-]*?):\s+(.+?)\s*$""")
     private val patchLineRegex = Regex("""^Patches:\s+(.+)$""")
     private val cliLineRegex = Regex("""^CLI:\s+(.+)$""")
-    private val changelogLineRegex = Regex("""^\[Changelog]\((https?://[^)]+)\)""")
+    private val changelogLineRegex = Regex("""^\[Changelog]\((https://[^)]+)\)""")
+
+    private fun isSafeHttpsUrl(url: String): Boolean {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return false
+        return uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+    }
+
+    private fun isSafeAssetName(name: String): Boolean =
+        name.isNotBlank() &&
+            name != "." &&
+            name != ".." &&
+            !name.contains('/') &&
+            !name.contains('\\') &&
+            !name.contains('\u0000')
 
     private val knownApps: Map<String, AppMeta> = mapOf(
         "youtube-morphe" to AppMeta("YouTube", "Morphe", "com.google.android.youtube", "app.morphe.android.youtube"),
@@ -142,16 +156,18 @@ object ReleaseParser {
         val tag = obj.optString("tag_name")
         val title = obj.optString("name").ifBlank { "Release $tag" }
         val publishedAt = obj.optString("published_at").ifBlank { obj.optString("created_at") }
-        val htmlUrl = obj.optString("html_url")
+        val htmlUrl = obj.optString("html_url").takeIf { isSafeHttpsUrl(it) }.orEmpty()
         val body = obj.optString("body")
         val assets = ArrayList<AssetInfo>()
         val seen = HashSet<String>()
         val assetsJson = obj.optJSONArray("assets") ?: JSONArray()
         for (j in 0 until assetsJson.length()) {
             val a = assetsJson.optJSONObject(j) ?: continue
+            val url = a.optString("browser_download_url")
+            if (!isSafeHttpsUrl(url)) continue
             val parsed = parseAsset(
                 name = a.optString("name"),
-                url = a.optString("browser_download_url"),
+                url = url,
                 size = a.optLong("size", 0L),
             ) ?: continue
             if (seen.add(parsed.name)) assets += parsed.copy(
@@ -204,7 +220,7 @@ object ReleaseParser {
                 val list = (0 until arr.length()).mapNotNull { idx ->
                     val item = arr.optJSONObject(idx) ?: return@mapNotNull null
                     val source = item.optString("source").trim()
-                    val changelog = item.optString("changelog").trim().takeIf { it.isNotEmpty() }
+                    val changelog = item.optString("changelog").trim().takeIf { isSafeHttpsUrl(it) }
                     if (source.isEmpty() && changelog == null) null
                     else patchBundle(source, changelog)
                 }
@@ -263,6 +279,8 @@ object ReleaseParser {
     }
 
     fun parseAsset(name: String, url: String, size: Long): AssetInfo? {
+        if (!isSafeAssetName(name)) return null
+        if (url.isNotEmpty() && !isSafeHttpsUrl(url)) return null
         val m = assetRegex.matchEntire(name) ?: return parseFallbackAsset(name, url, size)
         val appId = m.groupValues[1]
         val isModule = m.groupValues[2].isNotEmpty()
@@ -308,7 +326,7 @@ object ReleaseParser {
                 val next = lines.getOrNull(i + 1)?.trim() ?: ""
                 val linkMatch = changelogLineRegex.matchEntire(next)
                 if (linkMatch != null) {
-                    url = linkMatch.groupValues[1]
+                    url = linkMatch.groupValues[1].takeIf { isSafeHttpsUrl(it) }
                     i++
                 }
                 patches += patchBundle(full, url)
