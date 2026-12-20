@@ -64,9 +64,18 @@ private fun TextStyle.heading() = copy(fontFamily = HeadingFlex)
 
 val TopBarTitleStyle = TextStyle(
     fontFamily = HeadingFlex,
-    fontWeight = FontWeight.SemiBold,
-    fontSize = 22.sp,
-    lineHeight = 28.sp,
+    fontWeight = FontWeight.Medium,
+    fontSize = 26.sp,
+    lineHeight = 32.sp,
+    letterSpacing = (-0.25).sp,
+)
+
+val TopBarSubtitleStyle = TextStyle(
+    fontFamily = BodyFlex,
+    fontWeight = FontWeight.Normal,
+    fontSize = 13.sp,
+    lineHeight = 18.sp,
+    letterSpacing = 0.sp,
 )
 
 val RVMMTypography = baseline.copy(

@@ -5,6 +5,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -96,9 +98,9 @@ internal fun MainNavigator(
     val expressive = LocalExpressiveMotionEnabled.current
     val motionScheme = MaterialTheme.motionScheme
     val toggleButtonColors = navToggleColors(
-        container = surfaceContainerHigh,
-        content = onSurfaceVariant,
-        checkedContainer = secondaryContainer,
+        container = Color.Transparent,
+        content = onSurfaceVariant.copy(alpha = 0.85f),
+        checkedContainer = secondaryContainer.copy(alpha = 0.72f),
         checkedContent = onSecondaryContainer,
     )
     val navExpandSpec: () -> FiniteAnimationSpec<IntSize> =
@@ -108,9 +110,15 @@ internal fun MainNavigator(
         expanded = true,
         scrollBehavior = scrollBehavior,
         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-            toolbarContainerColor = surfaceContainerHigh,
+            toolbarContainerColor = surfaceContainerHigh.copy(alpha = 0.86f),
         ),
-        modifier = modifier,
+        expandedShadowElevation = 0.dp,
+        collapsedShadowElevation = 0.dp,
+        modifier = modifier.border(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f),
+            shape = CircleShape,
+        ),
     ) {
         mainDestinations.forEach { dest ->
             NavDestination(
@@ -230,10 +238,11 @@ internal fun RefreshCircleButton(
         },
         enabled = !refreshing,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.tertiaryContainer,
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f),
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)),
         tonalElevation = 0.dp,
-        shadowElevation = 3.dp,
+        shadowElevation = 0.dp,
         modifier = modifier.size(56.dp),
     ) {
         Box(

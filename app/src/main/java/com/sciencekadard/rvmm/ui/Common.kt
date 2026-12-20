@@ -130,27 +130,26 @@ fun AppIcon(appId: String, size: Dp, modifier: Modifier = Modifier, icon: Bitmap
 
 @Composable
 fun Tag(text: String, modifier: Modifier = Modifier, emphasized: Boolean = false) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(
-                if (emphasized) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-            )
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = if (emphasized) {
+            colors.primaryContainer.copy(alpha = 0.25f)
+        } else {
+            colors.surfaceContainerHigh.copy(alpha = 0.42f)
+        },
+        border = BorderStroke(
+            1.dp,
+            if (emphasized) colors.primary.copy(alpha = 0.48f) else colors.outlineVariant.copy(alpha = 0.48f),
+        ),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-            color = if (emphasized) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (emphasized) colors.primary else colors.onSurfaceVariant,
             maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
         )
     }
 }
@@ -190,8 +189,8 @@ fun StatusDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp) {
 fun QuietCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    padding: Dp = 14.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f),
+    padding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = MaterialTheme.shapes.extraLarge
@@ -200,6 +199,7 @@ fun QuietCard(
     Card(
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)),
         modifier = cardModifier,
     ) {
         Column(Modifier.fillMaxWidth().padding(padding), content = content)
@@ -213,13 +213,13 @@ fun SectionTitle(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().padding(top = 6.dp),
+        modifier = modifier.fillMaxWidth().padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         if (trailing != null) trailing()

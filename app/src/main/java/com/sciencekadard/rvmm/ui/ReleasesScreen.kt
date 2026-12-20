@@ -76,6 +76,7 @@ fun ReleasesScreen(state: UiState, onRefresh: () -> Unit) {
         topBar = {
             ExpressiveCollapsingTopBar(
                 title = "Releases",
+                subtitle = "Version history and release notes",
                 scrollBehavior = scrollBehavior,
             )
         },

@@ -71,6 +71,7 @@ fun ReposScreen(
         topBar = {
             ExpressiveCollapsingTopBar(
                 title = "Repositories",
+                subtitle = "Manage build sources and feeds",
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     ExpressiveIconButton(onClick = onBack) {

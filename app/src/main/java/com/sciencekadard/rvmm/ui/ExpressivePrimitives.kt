@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -79,6 +80,7 @@ import com.sciencekadard.rvmm.ui.theme.AppHaptic
 import com.sciencekadard.rvmm.ui.theme.LocalExpressiveMotionEnabled
 import com.sciencekadard.rvmm.ui.theme.RVMMEmphasized
 import com.sciencekadard.rvmm.ui.theme.RVMMMotion
+import com.sciencekadard.rvmm.ui.theme.TopBarSubtitleStyle
 import com.sciencekadard.rvmm.ui.theme.TopBarTitleStyle
 import com.sciencekadard.rvmm.ui.theme.rememberAppHaptics
 import kotlinx.coroutines.CancellationException
@@ -523,8 +525,8 @@ fun ExpressiveProgressBar(
 @Composable
 fun expressiveTopBarColors(): TopAppBarColors =
     TopAppBarDefaults.topAppBarColors(
-        containerColor = Color.Transparent,
-        scrolledContainerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
+        containerColor = MaterialTheme.colorScheme.background,
+        scrolledContainerColor = MaterialTheme.colorScheme.background,
     )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -532,6 +534,7 @@ fun expressiveTopBarColors(): TopAppBarColors =
 fun ExpressiveCollapsingTopBar(
     title: String,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     scrollBehavior: TopAppBarScrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
     colors: TopAppBarColors = expressiveTopBarColors(),
     navigationIcon: @Composable () -> Unit = {},
@@ -539,16 +542,35 @@ fun ExpressiveCollapsingTopBar(
 ) {
     TopAppBar(
         title = {
-            Text(
-                text = title,
-                style = TopBarTitleStyle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (subtitle != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = title,
+                        style = TopBarTitleStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = TopBarSubtitleStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Text(
+                    text = title,
+                    style = TopBarTitleStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         },
         navigationIcon = navigationIcon,
         actions = actions,
         colors = colors,
+        expandedHeight = if (subtitle != null) 76.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
         scrollBehavior = scrollBehavior,
         modifier = modifier,
     )

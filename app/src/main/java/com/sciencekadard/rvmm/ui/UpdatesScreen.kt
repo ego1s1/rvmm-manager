@@ -60,6 +60,7 @@ fun UpdatesScreen(
         topBar = {
             ExpressiveCollapsingTopBar(
                 title = "Updates",
+                subtitle = "Available app updates across sources",
                 scrollBehavior = scrollBehavior,
                 actions = {
                     ExpressiveTextButton(onClick = onOpenRepos) {

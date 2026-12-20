@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -184,7 +185,8 @@ fun SettingsScreen(
         containerColor = colors.background,
         topBar = {
             ExpressiveCollapsingTopBar(
-                title = "Settings",
+                title = "Settings & about",
+                subtitle = "Updates, sources, theme, and app info",
                 scrollBehavior = scrollBehavior,
             )
         },
@@ -198,7 +200,7 @@ fun SettingsScreen(
                 top = innerPadding.calculateTopPadding() + 4.dp,
                 bottom = 112.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             // 1. Repositories (Primary action group)
             item {
@@ -220,8 +222,9 @@ fun SettingsScreen(
                 if (Build.VERSION.SDK_INT >= 33 && !permissionGranted) {
                     Surface(
                         shape = MaterialTheme.shapes.large,
-                        color = colors.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        color = colors.secondaryContainer.copy(alpha = 0.35f),
+                        border = BorderStroke(1.dp, colors.secondary.copy(alpha = 0.28f)),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -259,13 +262,14 @@ fun SettingsScreen(
                 if (!systemEnabled) {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
-                        color = colors.errorContainer,
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        color = colors.errorContainer.copy(alpha = 0.32f),
+                        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     ) {
                         Text(
                             "Notifications are turned off in system settings.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.onErrorContainer,
+                            color = colors.error,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         )
                     }
@@ -312,9 +316,8 @@ fun SettingsScreen(
                                 )
                             },
                             leadingContent = {
-                                Icon(
-                                    Icons.Rounded.Schedule,
-                                    contentDescription = null,
+                                SettingsIconBox(
+                                    icon = Icons.Rounded.Schedule,
                                     tint = if (settings.notificationsEnabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.4f),
                                 )
                             },
@@ -325,7 +328,7 @@ fun SettingsScreen(
                                     tint = if (settings.notificationsEnabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.4f),
                                 )
                             },
-                            colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerLow),
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier.clickable(enabled = settings.notificationsEnabled) {
                                 haptics(AppHaptic.Select)
                                 intervalMenuOpen = true
@@ -390,7 +393,8 @@ fun SettingsScreen(
                 SettingsGroup {
                     Surface(
                         shape = MaterialTheme.shapes.large,
-                        color = colors.primaryContainer.copy(alpha = 0.7f),
+                        color = colors.primaryContainer.copy(alpha = 0.25f),
+                        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.22f)),
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
                     ) {
                         Row(
@@ -399,14 +403,15 @@ fun SettingsScreen(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = colors.primary,
+                                color = colors.primary.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.38f)),
                                 modifier = Modifier.size(38.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         Icons.Rounded.Smartphone,
                                         contentDescription = null,
-                                        tint = colors.onPrimary,
+                                        tint = colors.primary,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -649,17 +654,19 @@ fun SettingsScreen(
 private fun SettingsGroupHeader(title: String) {
     Text(
         text = title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, top = 12.dp, bottom = 8.dp),
     )
 }
 
 @Composable
 private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = colors.surfaceContainerLow.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.36f)),
         modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge),
     ) {
         Column(Modifier.fillMaxWidth(), content = content)
@@ -671,8 +678,32 @@ private fun SettingsRowGap() {
     androidx.compose.material3.HorizontalDivider(
         modifier = Modifier.padding(horizontal = 16.dp),
         thickness = 1.dp,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
     )
+}
+
+@Composable
+private fun SettingsIconBox(
+    icon: ImageVector,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f),
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier.size(40.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -690,22 +721,14 @@ private fun SettingsActionRow(
         supportingContent = { Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingContent = {
             if (badge) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = colors.primaryContainer,
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            icon,
-                            contentDescription = null,
-                            tint = colors.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
+                SettingsIconBox(
+                    icon = icon,
+                    tint = colors.primary,
+                    containerColor = colors.primaryContainer.copy(alpha = 0.35f),
+                    borderColor = colors.primary.copy(alpha = 0.30f),
+                )
             } else {
-                Icon(icon, contentDescription = null, tint = colors.onSurfaceVariant)
+                SettingsIconBox(icon = icon)
             }
         },
         trailingContent = {
@@ -748,9 +771,8 @@ private fun SettingsSwitchRow(
             )
         },
         leadingContent = {
-            Icon(
-                icon,
-                contentDescription = null,
+            SettingsIconBox(
+                icon = icon,
                 tint = if (enabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.4f),
             )
         },
